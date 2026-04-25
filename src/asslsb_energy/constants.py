@@ -1,0 +1,40 @@
+"""Default physical constants for an ASSLSB cell.
+
+Imported by `config.py` to populate `CellConfig` defaults. Keeping the
+literals here (rather than inlining them as dataclass defaults) makes it
+easier to define alternative presets later (Phase 2+).
+
+All values reproduce the constants at the top of `legacy/original_heatmap.py`.
+"""
+
+# --- Cell electrochemistry ---
+DEFAULT_VOLTAGE_V: float = 1.7
+DEFAULT_SULFUR_SPECIFIC_CAPACITY_MAH_G: float = 1675.0  # theoretical
+DEFAULT_SULFUR_UTILIZATION: float = 0.9                  # legacy baked this into the constant
+DEFAULT_LITHIUM_SPECIFIC_CAPACITY_MAH_G: float = 3860.0
+
+# --- Pouch / cell geometry (cm) ---
+DEFAULT_POUCH_LENGTH_CM: float = 10.0
+DEFAULT_POUCH_WIDTH_CM: float = 5.0
+DEFAULT_ELECTROLYTE_LENGTH_CM: float = 10.2  # SE separator footprint, slightly larger than pouch
+DEFAULT_ELECTROLYTE_WIDTH_CM: float = 5.2
+
+# --- Stack counts ---
+DEFAULT_N_CATHODE_LAYERS: int = 40   # legacy NC; NA and NSSE follow this
+DEFAULT_N_PACKAGE_LAYERS: int = 2    # top + bottom of the pouch
+
+# --- Anode design ---
+DEFAULT_ANODE_NP_RATIO: float = 1.5
+
+# --- Solid electrolyte (default = sulfide, Li6PS5Cl-class) ---
+DEFAULT_ELECTROLYTE_DENSITY_G_CM3: float = 1.64
+
+# --- Current collectors ---
+DEFAULT_CU_DENSITY_G_CM3: float = 8.96
+DEFAULT_AL_DENSITY_G_CM3: float = 2.70
+DEFAULT_CU_THICKNESS_CM: float = 6e-4
+DEFAULT_AL_THICKNESS_CM: float = 1e-3
+
+# --- Pouch material ---
+DEFAULT_POUCH_DENSITY_G_CM3: float = 1.576
+DEFAULT_POUCH_THICKNESS_CM: float = 88e-4

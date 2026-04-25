@@ -1,0 +1,83 @@
+"""Pure-function energy-density model. No matplotlib, no module-level state."""
+from __future__ import annotations
+
+import numpy as np
+
+from .config import CellConfig
+
+
+def compute_energy_density(
+    thickness_um: float | np.ndarray,
+    sulfur_ratio: float | np.ndarray,
+    cathode_loading_mg_cm2: float | np.ndarray,
+    config: CellConfig,
+) -> float | np.ndarray:
+    """Cell-level gravimetric energy density (Wh/kg).
+
+    Inputs may be scalar or numpy arrays of mutually broadcastable shape.
+
+    Parameters
+    ----------
+    thickness_um
+        Catholyte (solid-electrolyte separator) thickness, micrometers.
+    sulfur_ratio
+        Sulfur weight fraction in the composite cathode (dimensionless, 0-1).
+    cathode_loading_mg_cm2
+        Total composite-cathode areal loading, mg/cm^2.
+    config
+        Cell configuration (geometry, materials, stack counts).
+
+    Returns
+    -------
+    Wh/kg as ``float`` for scalar inputs, or ``np.ndarray`` for array inputs.
+    """
+    cfg = config
+
+    pouch_area = cfg.pouch_area_cm2
+    foil_area = cfg.foil_area_cm2
+    sulfur_cap = cfg.effective_sulfur_capacity_mah_g  # mAh/g, includes utilization
+
+    # --- Energy (Wh) ---
+    energy_wh = (
+        cfg.voltage_v
+        * (sulfur_cap / 1000.0)               # Ah/g
+        * (cathode_loading_mg_cm2 / 1000.0)   # g/cm^2
+        * sulfur_ratio                        # sulfur fraction
+        * pouch_area                          # cm^2
+        * cfg.n_cathode_layers
+    )
+
+    # --- Component masses (g) ---
+    cathode_mass = cathode_loading_mg_cm2 * pouch_area / 1000.0 * cfg.n_cathode_layers
+
+    anode_mass = (
+        (cathode_loading_mg_cm2 * pouch_area / 1000.0)
+        * sulfur_ratio
+        * sulfur_cap
+        / cfg.lithium_specific_capacity_mah_g
+        * cfg.anode_np_ratio
+        * cfg.n_anode_layers
+    )
+
+    se_volume_cm3 = (
+        cfg.electrolyte_length_cm
+        * cfg.electrolyte_width_cm
+        * (thickness_um / 10000.0)  # um -> cm
+    )
+    se_mass = cfg.electrolyte_density_g_cm3 * se_volume_cm3 * cfg.n_se_layers
+
+    cu_mass = (
+        cfg.cu_density_g_cm3 * foil_area * cfg.cu_thickness_cm * cfg.n_anode_layers / 2
+    )
+    al_mass = (
+        cfg.al_density_g_cm3 * foil_area * cfg.al_thickness_cm
+        * (cfg.n_cathode_layers / 2 + 1)
+    )
+    pouch_mass = (
+        cfg.pouch_density_g_cm3 * foil_area * cfg.pouch_thickness_cm
+        * cfg.n_package_layers
+    )
+
+    total_mass_g = cathode_mass + anode_mass + se_mass + cu_mass + al_mass + pouch_mass
+
+    return energy_wh / total_mass_g * 1000.0  # Wh/kg
