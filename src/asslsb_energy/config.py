@@ -1,0 +1,79 @@
+"""CellConfig: full geometric and material spec of an ASSLSB cell."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from . import constants as C
+
+
+@dataclass(frozen=True)
+class CellConfig:
+    """Configuration for a single all-solid-state Li-S pouch-cell stack.
+
+    Energy density is a function of three runtime inputs (catholyte thickness,
+    sulfur weight ratio, cathode loading) and this configuration (everything
+    else: geometry, materials, stack counts).
+
+    Defaults reproduce the legacy script. Override any field at construction:
+
+        cfg = CellConfig(electrolyte_density_g_cm3=2.50)  # oxide instead of sulfide
+    """
+
+    # --- Cell electrochemistry ---
+    voltage_v: float = C.DEFAULT_VOLTAGE_V
+    sulfur_specific_capacity_mah_g: float = C.DEFAULT_SULFUR_SPECIFIC_CAPACITY_MAH_G
+    sulfur_utilization: float = C.DEFAULT_SULFUR_UTILIZATION
+    lithium_specific_capacity_mah_g: float = C.DEFAULT_LITHIUM_SPECIFIC_CAPACITY_MAH_G
+
+    # --- Pouch / cell geometry (cm) ---
+    pouch_length_cm: float = C.DEFAULT_POUCH_LENGTH_CM
+    pouch_width_cm: float = C.DEFAULT_POUCH_WIDTH_CM
+    electrolyte_length_cm: float = C.DEFAULT_ELECTROLYTE_LENGTH_CM
+    electrolyte_width_cm: float = C.DEFAULT_ELECTROLYTE_WIDTH_CM
+
+    # --- Stack counts (legacy ties NA = NSSE = NC; we expose only NC and let
+    #     the others follow via properties below) ---
+    n_cathode_layers: int = C.DEFAULT_N_CATHODE_LAYERS
+    n_package_layers: int = C.DEFAULT_N_PACKAGE_LAYERS
+
+    # --- Anode design ---
+    anode_np_ratio: float = C.DEFAULT_ANODE_NP_RATIO
+
+    # --- Solid electrolyte ---
+    electrolyte_density_g_cm3: float = C.DEFAULT_ELECTROLYTE_DENSITY_G_CM3
+
+    # --- Current collectors ---
+    cu_density_g_cm3: float = C.DEFAULT_CU_DENSITY_G_CM3
+    al_density_g_cm3: float = C.DEFAULT_AL_DENSITY_G_CM3
+    cu_thickness_cm: float = C.DEFAULT_CU_THICKNESS_CM
+    al_thickness_cm: float = C.DEFAULT_AL_THICKNESS_CM
+
+    # --- Pouch material ---
+    pouch_density_g_cm3: float = C.DEFAULT_POUCH_DENSITY_G_CM3
+    pouch_thickness_cm: float = C.DEFAULT_POUCH_THICKNESS_CM
+
+    # ----- derived properties -----
+    @property
+    def n_anode_layers(self) -> int:
+        """Anode-layer count (matches cathode count in the legacy bookkeeping)."""
+        return self.n_cathode_layers
+
+    @property
+    def n_se_layers(self) -> int:
+        """Solid-electrolyte separator-layer count."""
+        return self.n_cathode_layers
+
+    @property
+    def pouch_area_cm2(self) -> float:
+        """Footprint of the active sandwich, used for energy/cathode/anode mass."""
+        return self.pouch_length_cm * self.pouch_width_cm
+
+    @property
+    def foil_area_cm2(self) -> float:
+        """Footprint of SE separator, current-collector foils, and pouch."""
+        return self.electrolyte_length_cm * self.electrolyte_width_cm
+
+    @property
+    def effective_sulfur_capacity_mah_g(self) -> float:
+        """Theoretical sulfur capacity × utilization."""
+        return self.sulfur_specific_capacity_mah_g * self.sulfur_utilization
