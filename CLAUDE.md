@@ -18,16 +18,18 @@ A small scientific Python tool that projects the cell-level gravimetric energy d
 - sulfur weight ratio in the composite cathode (0–1)
 - total cathode loading, mg/cm²
 
-Output is a heatmap with iso-energy contours (300 / 400 / 500 Wh/kg). The tool will grow into a Streamlit web app and a paper-tied public release.
+Output is a heatmap with iso-energy contours (100…1000 Wh/kg in 100-step gradient). The tool ships as a Streamlit web app and will become a paper-tied public release.
 
 ## Current physics
 
-Bookkeeping model — no electrochemistry beyond a fixed sulfur utilization (90% by default):
+Bookkeeping model — no electrochemistry beyond a fixed sulfur utilization (90% by default). After Phase 2, the model also exposes Wh/L (with cathode porosity), pack-level Wh/kg & Wh/L (cell-to-pack ratio), bipolar stacking, anodeless / Li-In-alloy variants, Li2S as cathode active, and a small library of solid electrolytes (sulfide / oxide / polymer / halide).
 
-- Energy = V_nom × (Q_S,theory × utilization) × loading × sulfur_fraction × pouch_area × N_cathode
-- Mass = composite cathode + Li-metal anode (N:P = 1.5) + solid electrolyte separator + Cu current collectors + Al current collectors + pouch
+- Energy = V_nom × (Q_active,theory × utilization) × loading × sulfur_fraction × pouch_area × N_cathode
+- Mass = composite cathode + anode (Li metal / anodeless / LiIn alloy) + solid electrolyte separator + (Cu+Al foils OR bipolar plate) + pouch
+- Volume = Σ(component volumes), with cathode volume scaled by 1/(1−porosity)
+- Pack metrics = cell metrics × cell_to_pack_ratio
 
-Default cell: 40-layer stack, 10×5 cm pouch, 1.7 V, sulfide-electrolyte density (1.64 g/cm³), 50 μm catholyte. The refactored model (`compute_energy_density`) reproduces `legacy/original_heatmap.py` to machine precision (0.0 absolute and relative diff across a 500×500 grid).
+Default cell: 40-layer stack, 10×5 cm pouch, 1.7 V, sulfide-electrolyte density (1.64 g/cm³), 50 μm catholyte → ~590 Wh/kg, ~809 Wh/L; pack-level (×0.75) ~443 Wh/kg, ~607 Wh/L. The refactored gravimetric path (`compute_energy_density`) reproduces `legacy/original_heatmap.py` to machine precision (0.0 absolute and relative diff across a 500×500 grid).
 
 ## Repository layout
 
@@ -44,18 +46,25 @@ Default cell: 40-layer stack, 10×5 cm pouch, 1.7 V, sulfide-electrolyte density
 │   └── original_heatmap.py              # single-file regression reference — DO NOT MODIFY
 ├── src/
 │   └── asslsb_energy/
-│       ├── __init__.py                  # exports CellConfig, CathodeComposition, compute_energy_density
+│       ├── __init__.py                  # exports CellConfig, CathodeComposition, CellMetrics,
+│       │                                #   Electrolyte, ELECTROLYTE_LIBRARY, compute_*
 │       ├── constants.py                 # default physical constants
-│       ├── config.py                    # CellConfig dataclass (frozen)
-│       ├── composition.py               # CathodeComposition dataclass (frozen, validates sum-to-1)
-│       ├── model.py                     # compute_energy_density() — pure function
+│       ├── config.py                    # CellConfig (frozen) — all Phase 2 knobs
+│       ├── composition.py               # CathodeComposition + composite_solid_density helper
+│       ├── electrolyte.py               # Electrolyte + 4-material library (Phase 2.2)
+│       ├── model.py                     # compute_energy_density / compute_cell_metrics / compute_volumetric_*
 │       └── plot.py                      # plot_heatmap, find_isocontour_points
 ├── examples/
-│   ├── default_heatmap.py               # reproduces the legacy figure (uses bare-float backward compat)
-│   └── composition_demo.py              # explicit-composition example (single-point Wh/kg comparison)
-├── tests/                               # populated in Phase 2.1+
-│   ├── test_composition.py
-│   └── test_model.py
+│   ├── default_heatmap.py               # legacy figure
+│   ├── composition_demo.py              # explicit-composition single-point comparison
+│   ├── electrolyte_comparison.py        # Phase 2.2 demo
+│   ├── anodeless_demo.py                # Phase 2.3 demo
+│   └── bipolar_demo.py                  # Phase 2.5 demo
+├── app/
+│   └── streamlit_app.py                 # Phase 5 — surfaces every Phase 2 knob
+├── tests/                               # 65 tests across composition/model/electrolyte/anode/active/
+│   │                                    #   bipolar/porosity/volumetric/pack
+│   └── ...
 └── .venv/                               # local virtualenv (gitignored — recreate with `python -m venv .venv`)
 ```
 
@@ -92,18 +101,18 @@ Full plan: `docs/roadmap.md`. Yukio prefers to walk one phase at a time and stop
 
 - [x] Phase 0 — Bootstrap (2026-04-24)
 - [x] Phase 1 — Refactor into a package (2026-04-24)
-- [ ] Phase 2 — Expand the physics  *(in progress, walked one bullet at a time)*
+- [x] Phase 2 — Expand the physics (2026-04-26)
   - [x] 2.1 Composite cathode breakdown (CathodeComposition dataclass) — 2026-04-26
-  - [ ] 2.2 Solid electrolyte material library
-  - [ ] 2.3 Anode architecture toggle (li_metal / anodeless / li_in_alloy)
-  - [ ] 2.4 Active material toggle (S vs Li2S)
-  - [ ] 2.5 Bipolar stacking option
-  - [ ] 2.6 Cathode porosity
-  - [ ] 2.7 Volumetric energy density (Wh/L)
-  - [ ] 2.8 Pack-level estimate
+  - [x] 2.2 Solid electrolyte material library — 2026-04-26
+  - [x] 2.3 Anode architecture toggle (li_metal / anodeless / li_in_alloy) — 2026-04-26
+  - [x] 2.4 Active material toggle (S vs Li2S) — 2026-04-26
+  - [x] 2.5 Bipolar stacking option — 2026-04-26
+  - [x] 2.6 Cathode porosity — 2026-04-26
+  - [x] 2.7 Volumetric energy density (Wh/L) — 2026-04-26
+  - [x] 2.8 Pack-level estimate (cell-to-pack ratio) — 2026-04-26
 - [ ] Phase 3 — Tests and CI
 - [ ] Phase 4 — Additional outputs
-- [ ] Phase 5 — Streamlit app
+- [ ] Phase 5 — Streamlit app  *(5.1 minimal app done; 5.2 surfaces all Phase 2 controls)*
 - [ ] Phase 6 — AI chat layer (optional)
 - [ ] Phase 7 — Pre-submission polish
 - [ ] Phase 8 — Public release
