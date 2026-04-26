@@ -82,7 +82,7 @@ def compute_energy_density(
         * cfg.electrolyte_width_cm
         * (thickness_um / 10000.0)  # um -> cm
     )
-    se_mass = cfg.electrolyte_density_g_cm3 * se_volume_cm3 * cfg.n_se_layers
+    se_mass = cfg.effective_electrolyte_density_g_cm3 * se_volume_cm3 * cfg.n_se_layers
 
     cu_mass = (
         cfg.cu_density_g_cm3 * foil_area * cfg.cu_thickness_cm * cfg.n_anode_layers / 2

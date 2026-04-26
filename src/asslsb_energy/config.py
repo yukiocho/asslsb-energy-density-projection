@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from . import constants as C
+from .electrolyte import Electrolyte
 
 
 @dataclass(frozen=True)
@@ -40,7 +41,11 @@ class CellConfig:
     anode_np_ratio: float = C.DEFAULT_ANODE_NP_RATIO
 
     # --- Solid electrolyte ---
+    # Pass an `Electrolyte` from the library to override the bare density
+    # below; if `electrolyte` is set, its density wins. The bare-float
+    # field stays for backward compatibility with pre-2.2 callers.
     electrolyte_density_g_cm3: float = C.DEFAULT_ELECTROLYTE_DENSITY_G_CM3
+    electrolyte: Electrolyte | None = None
 
     # --- Current collectors ---
     cu_density_g_cm3: float = C.DEFAULT_CU_DENSITY_G_CM3
@@ -77,3 +82,14 @@ class CellConfig:
     def effective_sulfur_capacity_mah_g(self) -> float:
         """Theoretical sulfur capacity × utilization."""
         return self.sulfur_specific_capacity_mah_g * self.sulfur_utilization
+
+    @property
+    def effective_electrolyte_density_g_cm3(self) -> float:
+        """Density used for SE-separator mass.
+
+        Prefers ``electrolyte.density_g_cm3`` if an ``Electrolyte`` is set;
+        otherwise falls back to the bare ``electrolyte_density_g_cm3`` field.
+        """
+        if self.electrolyte is not None:
+            return self.electrolyte.density_g_cm3
+        return self.electrolyte_density_g_cm3
