@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import numpy as np
 import matplotlib.pyplot as plt
+import matplotlib.cm as cm
+from matplotlib.colors import to_hex
 import streamlit as st
 
 from asslsb_energy import CellConfig, compute_energy_density
@@ -19,6 +21,11 @@ from asslsb_energy.plot import plot_heatmap
 
 
 GRID_RES = 250  # 250x250 = ~10x faster than the legacy 500x500 and visually identical
+
+# 100, 200, ..., 1000 Wh/kg with a sequential blue gradient. Skipping the
+# very pale end of `Blues` keeps every line visible against the red fill.
+APP_CONTOUR_LEVELS = tuple(range(100, 1001, 100))
+APP_CONTOUR_COLORS = [to_hex(cm.Blues(v)) for v in np.linspace(0.30, 1.0, len(APP_CONTOUR_LEVELS))]
 
 
 @st.cache_data(show_spinner=False)
@@ -50,7 +57,7 @@ def main() -> None:
     with st.sidebar:
         st.header("Operating point")
         thickness_um = st.slider(
-            "Catholyte thickness (μm)",
+            "Electrolyte thickness (μm)",
             min_value=10.0, max_value=200.0, value=50.0, step=1.0,
         )
         sulfur_pct = st.slider(
@@ -68,7 +75,7 @@ def main() -> None:
                 value=1.7, step=0.1,
             )
             n_layers = st.number_input(
-                "Cathode layer count", min_value=1, max_value=200,
+                "Layer count", min_value=1, max_value=200,
                 value=40, step=1,
             )
             utilization = st.slider(
@@ -97,8 +104,8 @@ def main() -> None:
     col_metric, col_plot = st.columns([1, 3])
 
     with col_metric:
-        st.metric("Cell-level energy density", f"{op_wh_per_kg:.0f} Wh/kg")
-        st.write(f"**Catholyte:** {thickness_um:.0f} μm")
+        st.metric("Projected cell-level energy density", f"{op_wh_per_kg:.0f} Wh/kg")
+        st.write(f"**Electrolyte:** {thickness_um:.0f} μm")
         st.write(f"**Sulfur ratio:** {sulfur_pct:.1f} %")
         st.write(f"**Cathode loading:** {loading:.1f} mg/cm²")
         st.write(f"**Stack:** {config.n_cathode_layers}-layer, "
@@ -107,9 +114,19 @@ def main() -> None:
     with col_plot:
         X, P, Z = _compute_grid(thickness_um, config)
         fig, ax = plt.subplots(figsize=(7.5, 6.0))
-        plot_heatmap(Z, X, P, config, ax=ax)
+        plot_heatmap(
+            Z, X, P, config, ax=ax,
+            levels=APP_CONTOUR_LEVELS,
+            level_colors=APP_CONTOUR_COLORS,
+            label_positions=None,  # auto-place labels for the 10-line gradient
+            annotation=f"Sulfur utilization = {config.sulfur_utilization * 100:.0f}%",
+            label_fontsize=15,
+            tick_fontsize=13,
+            clabel_fontsize=11,
+            annotation_fontsize=14,
+        )
         ax.plot(loading, sulfur_pct, marker="*", color="#22c55e",
-                markersize=18, markeredgecolor="white", markeredgewidth=1.2,
+                markersize=20, markeredgecolor="white", markeredgewidth=1.4,
                 linestyle="None")
         st.pyplot(fig, clear_figure=True)
 
