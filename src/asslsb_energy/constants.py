@@ -55,3 +55,12 @@ DEFAULT_BIPOLAR: bool = False
 # --- Pouch material ---
 DEFAULT_POUCH_DENSITY_G_CM3: float = 1.576
 DEFAULT_POUCH_THICKNESS_CM: float = 88e-4
+
+# --- Cathode component densities (used for composite density / porosity) ---
+DEFAULT_SULFUR_DENSITY_G_CM3: float = 2.07
+DEFAULT_CARBON_DENSITY_G_CM3: float = 2.00       # acetylene black / Super-P
+DEFAULT_BINDER_DENSITY_G_CM3: float = 1.78       # PVDF; PTFE/SBR are similar
+DEFAULT_LI2S_DENSITY_G_CM3: float = 1.66         # used when cathode_active="Li2S"
+
+# --- Cathode geometry ---
+DEFAULT_CATHODE_POROSITY: float = 0.10           # 10% void fraction

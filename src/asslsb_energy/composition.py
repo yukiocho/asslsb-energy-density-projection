@@ -5,6 +5,8 @@ import math
 from dataclasses import dataclass
 from typing import ClassVar
 
+from . import constants as C
+
 
 @dataclass(frozen=True)
 class CathodeComposition:
@@ -74,4 +76,25 @@ class CathodeComposition:
             w_carbon=w_carbon,
             w_binder=w_binder,
             w_catholyte=w_catholyte,
+        )
+
+    def composite_solid_density_g_cm3(
+        self,
+        electrolyte_density_g_cm3: float,
+        *,
+        active_density_g_cm3: float = C.DEFAULT_SULFUR_DENSITY_G_CM3,
+        carbon_density_g_cm3: float = C.DEFAULT_CARBON_DENSITY_G_CM3,
+        binder_density_g_cm3: float = C.DEFAULT_BINDER_DENSITY_G_CM3,
+    ) -> float:
+        """Solid-only density of the composite cathode (no porosity).
+
+        Mass-fraction harmonic rule: 1/ρ = Σ (w_i / ρ_i). Pass
+        ``active_density_g_cm3=DEFAULT_LI2S_DENSITY_G_CM3`` if the cathode
+        active is Li2S instead of S.
+        """
+        return 1.0 / (
+            self.w_sulfur / active_density_g_cm3
+            + self.w_carbon / carbon_density_g_cm3
+            + self.w_binder / binder_density_g_cm3
+            + self.w_catholyte / electrolyte_density_g_cm3
         )

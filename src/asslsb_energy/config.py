@@ -69,6 +69,12 @@ class CellConfig:
     bipolar_density_g_cm3: float = C.DEFAULT_BIPOLAR_DENSITY_G_CM3
     bipolar_thickness_cm: float = C.DEFAULT_BIPOLAR_THICKNESS_CM
 
+    # --- Cathode geometry ---
+    # Void fraction of the composite cathode after pressing/sintering. Does
+    # not affect gravimetric Wh/kg directly (mass is unchanged), but feeds
+    # into the volumetric Wh/L calculation in Phase 2.7.
+    cathode_porosity: float = C.DEFAULT_CATHODE_POROSITY
+
     # --- Pouch material ---
     pouch_density_g_cm3: float = C.DEFAULT_POUCH_DENSITY_G_CM3
     pouch_thickness_cm: float = C.DEFAULT_POUCH_THICKNESS_CM
