@@ -21,9 +21,14 @@ def main() -> None:
     x_vals = np.linspace(0, 40, 500)             # cathode loading, mg/cm^2
     X, P = np.meshgrid(x_vals, p_vals)
 
+    # The bare-float / array form for the second arg is the backward-compat
+    # path: it's equivalent to passing CathodeComposition(w_sulfur=P/100, ...)
+    # but lets us sweep w_sulfur across the grid without constructing one
+    # composition object per cell. Cathode mass is independent of composition,
+    # so this matches the explicit-composition result exactly.
     Z = compute_energy_density(
         thickness_um=50.0,
-        sulfur_ratio=P / 100.0,
+        composition=P / 100.0,
         cathode_loading_mg_cm2=X,
         config=config,
     )

@@ -44,14 +44,18 @@ Default cell: 40-layer stack, 10×5 cm pouch, 1.7 V, sulfide-electrolyte density
 │   └── original_heatmap.py              # single-file regression reference — DO NOT MODIFY
 ├── src/
 │   └── asslsb_energy/
-│       ├── __init__.py                  # exports CellConfig, compute_energy_density
+│       ├── __init__.py                  # exports CellConfig, CathodeComposition, compute_energy_density
 │       ├── constants.py                 # default physical constants
 │       ├── config.py                    # CellConfig dataclass (frozen)
+│       ├── composition.py               # CathodeComposition dataclass (frozen, validates sum-to-1)
 │       ├── model.py                     # compute_energy_density() — pure function
 │       └── plot.py                      # plot_heatmap, find_isocontour_points
 ├── examples/
-│   └── default_heatmap.py               # reproduces the legacy figure
-├── tests/                               # populated in Phase 3
+│   ├── default_heatmap.py               # reproduces the legacy figure (uses bare-float backward compat)
+│   └── composition_demo.py              # explicit-composition example (single-point Wh/kg comparison)
+├── tests/                               # populated in Phase 2.1+
+│   ├── test_composition.py
+│   └── test_model.py
 └── .venv/                               # local virtualenv (gitignored — recreate with `python -m venv .venv`)
 ```
 
@@ -88,7 +92,15 @@ Full plan: `docs/roadmap.md`. Yukio prefers to walk one phase at a time and stop
 
 - [x] Phase 0 — Bootstrap (2026-04-24)
 - [x] Phase 1 — Refactor into a package (2026-04-24)
-- [ ] Phase 2 — Expand the physics
+- [ ] Phase 2 — Expand the physics  *(in progress, walked one bullet at a time)*
+  - [x] 2.1 Composite cathode breakdown (CathodeComposition dataclass) — 2026-04-26
+  - [ ] 2.2 Solid electrolyte material library
+  - [ ] 2.3 Anode architecture toggle (li_metal / anodeless / li_in_alloy)
+  - [ ] 2.4 Active material toggle (S vs Li2S)
+  - [ ] 2.5 Bipolar stacking option
+  - [ ] 2.6 Cathode porosity
+  - [ ] 2.7 Volumetric energy density (Wh/L)
+  - [ ] 2.8 Pack-level estimate
 - [ ] Phase 3 — Tests and CI
 - [ ] Phase 4 — Additional outputs
 - [ ] Phase 5 — Streamlit app

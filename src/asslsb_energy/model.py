@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import numpy as np
 
+from .composition import CathodeComposition
 from .config import CellConfig
 
 
 def compute_energy_density(
     thickness_um: float | np.ndarray,
-    sulfur_ratio: float | np.ndarray,
+    composition: CathodeComposition | float | np.ndarray,
     cathode_loading_mg_cm2: float | np.ndarray,
     config: CellConfig,
 ) -> float | np.ndarray:
@@ -20,8 +21,12 @@ def compute_energy_density(
     ----------
     thickness_um
         Catholyte (solid-electrolyte separator) thickness, micrometers.
-    sulfur_ratio
-        Sulfur weight fraction in the composite cathode (dimensionless, 0-1).
+    composition
+        Cathode composition. Pass a ``CathodeComposition`` for the explicit
+        4-fraction breakdown (validated to sum to 1.0), or a bare ``float`` /
+        ``np.ndarray`` of sulfur weight fractions for the legacy single-value
+        form (back-compat — useful for sweep studies that vary sulfur ratio
+        across a grid).
     cathode_loading_mg_cm2
         Total composite-cathode areal loading, mg/cm^2.
     config
@@ -30,7 +35,20 @@ def compute_energy_density(
     Returns
     -------
     Wh/kg as ``float`` for scalar inputs, or ``np.ndarray`` for array inputs.
+
+    Notes
+    -----
+    Cathode mass depends only on the *total* areal loading, not the
+    composition — so the bare-float form is numerically equivalent to a
+    ``CathodeComposition`` with the same ``w_sulfur``. The other three
+    fractions are stored for downstream features (volumetric energy density,
+    cathode porosity, etc.) added in later phases.
     """
+    if isinstance(composition, CathodeComposition):
+        w_sulfur: float | np.ndarray = composition.w_sulfur
+    else:
+        w_sulfur = composition
+
     cfg = config
 
     pouch_area = cfg.pouch_area_cm2
@@ -42,7 +60,7 @@ def compute_energy_density(
         cfg.voltage_v
         * (sulfur_cap / 1000.0)               # Ah/g
         * (cathode_loading_mg_cm2 / 1000.0)   # g/cm^2
-        * sulfur_ratio                        # sulfur fraction
+        * w_sulfur                            # sulfur fraction
         * pouch_area                          # cm^2
         * cfg.n_cathode_layers
     )
@@ -52,7 +70,7 @@ def compute_energy_density(
 
     anode_mass = (
         (cathode_loading_mg_cm2 * pouch_area / 1000.0)
-        * sulfur_ratio
+        * w_sulfur
         * sulfur_cap
         / cfg.lithium_specific_capacity_mah_g
         * cfg.anode_np_ratio
