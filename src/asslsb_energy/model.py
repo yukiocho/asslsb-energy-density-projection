@@ -53,7 +53,10 @@ def compute_energy_density(
 
     pouch_area = cfg.pouch_area_cm2
     foil_area = cfg.foil_area_cm2
-    sulfur_cap = cfg.effective_sulfur_capacity_mah_g  # mAh/g, includes utilization
+    # Active-material capacity × utilization. Dispatches on cfg.cathode_active
+    # (S: 1675 mAh/g, Li2S: 1167 mAh/g). The legacy default "S" reproduces the
+    # historical sulfur_cap value exactly.
+    sulfur_cap = cfg.effective_active_specific_capacity_mah_g
 
     # --- Energy (Wh) ---
     energy_wh = (

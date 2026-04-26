@@ -8,6 +8,7 @@ from . import constants as C
 from .electrolyte import Electrolyte
 
 AnodeType = Literal["li_metal", "anodeless", "li_in_alloy"]
+CathodeActive = Literal["S", "Li2S"]
 
 
 @dataclass(frozen=True)
@@ -26,8 +27,10 @@ class CellConfig:
     # --- Cell electrochemistry ---
     voltage_v: float = C.DEFAULT_VOLTAGE_V
     sulfur_specific_capacity_mah_g: float = C.DEFAULT_SULFUR_SPECIFIC_CAPACITY_MAH_G
+    li2s_specific_capacity_mah_g: float = C.DEFAULT_LI2S_SPECIFIC_CAPACITY_MAH_G
     sulfur_utilization: float = C.DEFAULT_SULFUR_UTILIZATION
     lithium_specific_capacity_mah_g: float = C.DEFAULT_LITHIUM_SPECIFIC_CAPACITY_MAH_G
+    cathode_active: CathodeActive = C.DEFAULT_CATHODE_ACTIVE  # type: ignore[assignment]
 
     # --- Pouch / cell geometry (cm) ---
     pouch_length_cm: float = C.DEFAULT_POUCH_LENGTH_CM
@@ -85,8 +88,21 @@ class CellConfig:
 
     @property
     def effective_sulfur_capacity_mah_g(self) -> float:
-        """Theoretical sulfur capacity × utilization."""
+        """Theoretical sulfur capacity × utilization. Kept for backward compat;
+        ``effective_active_specific_capacity_mah_g`` is the new dispatching name."""
         return self.sulfur_specific_capacity_mah_g * self.sulfur_utilization
+
+    @property
+    def effective_active_specific_capacity_mah_g(self) -> float:
+        """Active-material specific capacity × utilization, picking S or Li2S
+        based on ``cathode_active``. This is what the model uses."""
+        if self.cathode_active == "Li2S":
+            theoretical = self.li2s_specific_capacity_mah_g
+        elif self.cathode_active == "S":
+            theoretical = self.sulfur_specific_capacity_mah_g
+        else:
+            raise ValueError(f"unknown cathode_active {self.cathode_active!r}")
+        return theoretical * self.sulfur_utilization
 
     @property
     def effective_electrolyte_density_g_cm3(self) -> float:

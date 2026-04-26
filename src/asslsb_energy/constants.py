@@ -10,8 +10,11 @@ All values reproduce the constants at the top of `legacy/original_heatmap.py`.
 # --- Cell electrochemistry ---
 DEFAULT_VOLTAGE_V: float = 1.7
 DEFAULT_SULFUR_SPECIFIC_CAPACITY_MAH_G: float = 1675.0  # theoretical
+# Q(Li2S) = 2 F / M(Li2S) = 2 * 96485 / 45.94 g/mol = 4200 C/g ≈ 1166.7 mAh/g
+DEFAULT_LI2S_SPECIFIC_CAPACITY_MAH_G: float = 1166.7
 DEFAULT_SULFUR_UTILIZATION: float = 0.9                  # legacy baked this into the constant
 DEFAULT_LITHIUM_SPECIFIC_CAPACITY_MAH_G: float = 3860.0
+DEFAULT_CATHODE_ACTIVE: str = "S"  # one of "S" / "Li2S"
 
 # --- Pouch / cell geometry (cm) ---
 DEFAULT_POUCH_LENGTH_CM: float = 10.0
