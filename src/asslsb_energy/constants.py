@@ -64,3 +64,9 @@ DEFAULT_LI2S_DENSITY_G_CM3: float = 1.66         # used when cathode_active="Li2
 
 # --- Cathode geometry ---
 DEFAULT_CATHODE_POROSITY: float = 0.10           # 10% void fraction
+
+# --- Anode-material densities (for volumetric energy density) ---
+DEFAULT_LI_DENSITY_G_CM3: float = 0.534
+# 1:1 atomic LiIn alloy: V = 6.94/0.534 + 114.82/7.31 = 28.7 cm³ for 121.76 g
+# -> ρ ≈ 4.24 g/cm³.
+DEFAULT_LI_IN_ALLOY_DENSITY_G_CM3: float = 4.24

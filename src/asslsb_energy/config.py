@@ -72,8 +72,12 @@ class CellConfig:
     # --- Cathode geometry ---
     # Void fraction of the composite cathode after pressing/sintering. Does
     # not affect gravimetric Wh/kg directly (mass is unchanged), but feeds
-    # into the volumetric Wh/L calculation in Phase 2.7.
+    # into the volumetric Wh/L calculation.
     cathode_porosity: float = C.DEFAULT_CATHODE_POROSITY
+
+    # --- Anode densities (volumetric only) ---
+    li_metal_density_g_cm3: float = C.DEFAULT_LI_DENSITY_G_CM3
+    li_in_alloy_density_g_cm3: float = C.DEFAULT_LI_IN_ALLOY_DENSITY_G_CM3
 
     # --- Pouch material ---
     pouch_density_g_cm3: float = C.DEFAULT_POUCH_DENSITY_G_CM3
