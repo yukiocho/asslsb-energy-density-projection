@@ -42,11 +42,15 @@ def plot_heatmap(
     ax: Axes | None = None,
     *,
     levels: Sequence[float] = DEFAULT_CONTOUR_LEVELS,
-    level_colors: Sequence[str] = DEFAULT_CONTOUR_COLORS,
-    label_positions: Sequence[tuple[float, float]] = DEFAULT_LABEL_POSITIONS,
+    level_colors: Sequence = DEFAULT_CONTOUR_COLORS,
+    label_positions: Sequence[tuple[float, float]] | None = DEFAULT_LABEL_POSITIONS,
     cmap: LinearSegmentedColormap = HOT_PUNCH_CMAP,
     norm: Normalize = DEFAULT_NORM,
     annotation: str | None = "Sulfur utilization = 90%",
+    label_fontsize: float = 7,
+    tick_fontsize: float = 6,
+    clabel_fontsize: float = 6,
+    annotation_fontsize: float = 7,
 ) -> Figure:
     """Render an energy-density heatmap with iso-energy contours.
 
@@ -64,9 +68,9 @@ def plot_heatmap(
         Matplotlib axes to draw into. If ``None``, a new figure is created.
     """
     plt.rcParams["font.family"] = "Arial"
-    plt.rcParams["axes.labelsize"] = 7
-    plt.rcParams["xtick.labelsize"] = 6
-    plt.rcParams["ytick.labelsize"] = 6
+    plt.rcParams["axes.labelsize"] = label_fontsize
+    plt.rcParams["xtick.labelsize"] = tick_fontsize
+    plt.rcParams["ytick.labelsize"] = tick_fontsize
 
     if ax is None:
         fig, ax = plt.subplots(figsize=(2.45, 2.355))
@@ -76,21 +80,20 @@ def plot_heatmap(
     # Filled background
     ax.contourf(X, P, Z, levels=1000, cmap=cmap, norm=norm)
 
-    # Iso-energy contours with manual labels
-    for level, color, pos in zip(levels, level_colors, label_positions):
+    # Iso-energy contours. Manual label positions are used when provided
+    # (legacy paper-figure path); otherwise matplotlib auto-places labels,
+    # which is the right behavior for the >3-level streamlit view.
+    for i, (level, color) in enumerate(zip(levels, level_colors)):
         cs = ax.contour(X, P, Z, levels=[level], colors=color, linewidths=1.0)
-        ax.clabel(
-            cs,
-            fmt=f"{int(level)} Wh/kg",
-            colors=color,
-            fontsize=6,
-            manual=[pos],
-        )
+        clabel_kwargs = dict(fmt=f"{int(level)} Wh/kg", colors=color, fontsize=clabel_fontsize)
+        if label_positions is not None and i < len(label_positions):
+            clabel_kwargs["manual"] = [label_positions[i]]
+        ax.clabel(cs, **clabel_kwargs)
 
     # Axis formatting (matches legacy)
-    ax.set_xlabel("Total cathode loading (mg/cm²)", fontsize=7, labelpad=4)
-    ax.set_ylabel("Sulfur weight ratio (%)", fontsize=7, labelpad=7)
-    ax.tick_params(labelsize=6, direction="in", width=0.5)
+    ax.set_xlabel("Total cathode loading (mg/cm²)", fontsize=label_fontsize, labelpad=4)
+    ax.set_ylabel("Sulfur weight ratio (%)", fontsize=label_fontsize, labelpad=7)
+    ax.tick_params(labelsize=tick_fontsize, direction="in", width=0.5)
     ax.tick_params(axis="x", which="both", pad=3)
     ax.tick_params(axis="y", which="both", pad=2)
     ax.xaxis.set_minor_locator(MultipleLocator(5))
@@ -105,7 +108,7 @@ def plot_heatmap(
             0.98, 0.97,
             annotation,
             ha="right", va="top",
-            fontsize=7,
+            fontsize=annotation_fontsize,
             color="white",
             transform=ax.transAxes,
         )
