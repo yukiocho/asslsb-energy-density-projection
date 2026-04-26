@@ -25,6 +25,11 @@ DEFAULT_N_PACKAGE_LAYERS: int = 2    # top + bottom of the pouch
 
 # --- Anode design ---
 DEFAULT_ANODE_NP_RATIO: float = 1.5
+DEFAULT_ANODE_TYPE: str = "li_metal"  # one of li_metal / anodeless / li_in_alloy
+# Atomic-mass ratio M(In)/M(Li) = 114.82 / 6.94 ≈ 16.54.
+# For a 1:1 atomic LiIn alloy, the indium contributes this much extra mass
+# per gram of lithium-equivalent capacity-matched anode material.
+DEFAULT_INDIUM_TO_LITHIUM_MASS_RATIO: float = 114.82 / 6.94
 
 # --- Solid electrolyte (default = sulfide, Li6PS5Cl-class) ---
 DEFAULT_ELECTROLYTE_DENSITY_G_CM3: float = 1.64

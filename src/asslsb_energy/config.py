@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 
 from . import constants as C
 from .electrolyte import Electrolyte
+
+AnodeType = Literal["li_metal", "anodeless", "li_in_alloy"]
 
 
 @dataclass(frozen=True)
@@ -39,6 +42,8 @@ class CellConfig:
 
     # --- Anode design ---
     anode_np_ratio: float = C.DEFAULT_ANODE_NP_RATIO
+    anode_type: AnodeType = C.DEFAULT_ANODE_TYPE  # type: ignore[assignment]
+    indium_to_lithium_mass_ratio: float = C.DEFAULT_INDIUM_TO_LITHIUM_MASS_RATIO
 
     # --- Solid electrolyte ---
     # Pass an `Electrolyte` from the library to override the bare density

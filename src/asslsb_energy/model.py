@@ -68,7 +68,8 @@ def compute_energy_density(
     # --- Component masses (g) ---
     cathode_mass = cathode_loading_mg_cm2 * pouch_area / 1000.0 * cfg.n_cathode_layers
 
-    anode_mass = (
+    # Capacity-matched lithium mass per cell, before architecture adjustment.
+    li_mass_per_stack = (
         (cathode_loading_mg_cm2 * pouch_area / 1000.0)
         * w_sulfur
         * sulfur_cap
@@ -76,6 +77,18 @@ def compute_energy_density(
         * cfg.anode_np_ratio
         * cfg.n_anode_layers
     )
+    if cfg.anode_type == "li_metal":
+        anode_mass = li_mass_per_stack
+    elif cfg.anode_type == "anodeless":
+        # No pre-deposited Li; the only anode-side mass is the Cu foil
+        # (already accounted for as `cu_mass` below).
+        anode_mass = li_mass_per_stack * 0.0  # preserves array shape if any input is an ndarray
+    elif cfg.anode_type == "li_in_alloy":
+        # 1:1 atomic LiIn alloy: each gram of capacity-matched Li carries
+        # M(In)/M(Li) ≈ 16.5 g of indium along with it.
+        anode_mass = li_mass_per_stack * (1.0 + cfg.indium_to_lithium_mass_ratio)
+    else:
+        raise ValueError(f"unknown anode_type {cfg.anode_type!r}")
 
     se_volume_cm3 = (
         cfg.electrolyte_length_cm
