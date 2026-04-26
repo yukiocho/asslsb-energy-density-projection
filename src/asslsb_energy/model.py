@@ -15,7 +15,8 @@ class CellMetrics:
     """Result of ``compute_cell_metrics``.
 
     Each field is either a ``float`` (scalar inputs) or ``np.ndarray``
-    (broadcast inputs), matching the input shape.
+    (broadcast inputs), matching the input shape. ``pack_*`` fields are
+    cell-level values multiplied by ``CellConfig.cell_to_pack_ratio``.
     """
 
     gravimetric_wh_kg: Any
@@ -23,6 +24,8 @@ class CellMetrics:
     energy_wh: Any
     total_mass_g: Any
     total_volume_cm3: Any
+    pack_gravimetric_wh_kg: Any
+    pack_volumetric_wh_l: Any
 
 
 def _resolve_composition(
@@ -310,6 +313,8 @@ def compute_cell_metrics(
         energy_wh=energy_wh,
         total_mass_g=total_mass_g,
         total_volume_cm3=total_volume_cm3,
+        pack_gravimetric_wh_kg=gravimetric_wh_kg * cfg.cell_to_pack_ratio,
+        pack_volumetric_wh_l=volumetric_wh_l * cfg.cell_to_pack_ratio,
     )
 
 

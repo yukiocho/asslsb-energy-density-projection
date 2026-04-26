@@ -79,6 +79,9 @@ class CellConfig:
     li_metal_density_g_cm3: float = C.DEFAULT_LI_DENSITY_G_CM3
     li_in_alloy_density_g_cm3: float = C.DEFAULT_LI_IN_ALLOY_DENSITY_G_CM3
 
+    # --- Pack ---
+    cell_to_pack_ratio: float = C.DEFAULT_CELL_TO_PACK_RATIO
+
     # --- Pouch material ---
     pouch_density_g_cm3: float = C.DEFAULT_POUCH_DENSITY_G_CM3
     pouch_thickness_cm: float = C.DEFAULT_POUCH_THICKNESS_CM

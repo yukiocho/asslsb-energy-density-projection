@@ -70,3 +70,10 @@ DEFAULT_LI_DENSITY_G_CM3: float = 0.534
 # 1:1 atomic LiIn alloy: V = 6.94/0.534 + 114.82/7.31 = 28.7 cm³ for 121.76 g
 # -> ρ ≈ 4.24 g/cm³.
 DEFAULT_LI_IN_ALLOY_DENSITY_G_CM3: float = 4.24
+
+# --- Pack ---
+# Fraction of pack mass/volume that is active cell vs inactive
+# (busbars, BMS, cooling, structure). 0.75 is a commonly cited default
+# for compact EV-grade packs; well-engineered cell-to-pack designs
+# (CTP, blade) can push above 0.80.
+DEFAULT_CELL_TO_PACK_RATIO: float = 0.75
