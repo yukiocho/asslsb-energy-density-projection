@@ -43,6 +43,15 @@ DEFAULT_AL_DENSITY_G_CM3: float = 2.70
 DEFAULT_CU_THICKNESS_CM: float = 6e-4
 DEFAULT_AL_THICKNESS_CM: float = 1e-3
 
+# --- Bipolar plate (only used when CellConfig.bipolar=True) ---
+# Defaults model an aluminum-clad foil typical of Li-S bipolar prototypes.
+# Real Li-S bipolar plates often use Al-Cu clad or stainless to avoid Li
+# corrosion on the anode side; override these defaults to match the
+# specific stack design.
+DEFAULT_BIPOLAR_DENSITY_G_CM3: float = 2.70
+DEFAULT_BIPOLAR_THICKNESS_CM: float = 1e-3
+DEFAULT_BIPOLAR: bool = False
+
 # --- Pouch material ---
 DEFAULT_POUCH_DENSITY_G_CM3: float = 1.576
 DEFAULT_POUCH_THICKNESS_CM: float = 88e-4

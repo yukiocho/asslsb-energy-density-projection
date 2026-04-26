@@ -100,18 +100,32 @@ def compute_energy_density(
     )
     se_mass = cfg.effective_electrolyte_density_g_cm3 * se_volume_cm3 * cfg.n_se_layers
 
-    cu_mass = (
-        cfg.cu_density_g_cm3 * foil_area * cfg.cu_thickness_cm * cfg.n_anode_layers / 2
-    )
-    al_mass = (
-        cfg.al_density_g_cm3 * foil_area * cfg.al_thickness_cm
-        * (cfg.n_cathode_layers / 2 + 1)
-    )
+    if cfg.bipolar:
+        # One bipolar plate per inter-cell interface, plus 2 end caps:
+        # n_cathode_layers + 1 plates total. Replaces the Cu/Al pair.
+        cu_mass = 0.0
+        al_mass = 0.0
+        bipolar_mass = (
+            cfg.bipolar_density_g_cm3 * foil_area * cfg.bipolar_thickness_cm
+            * (cfg.n_cathode_layers + 1)
+        )
+    else:
+        cu_mass = (
+            cfg.cu_density_g_cm3 * foil_area * cfg.cu_thickness_cm * cfg.n_anode_layers / 2
+        )
+        al_mass = (
+            cfg.al_density_g_cm3 * foil_area * cfg.al_thickness_cm
+            * (cfg.n_cathode_layers / 2 + 1)
+        )
+        bipolar_mass = 0.0
     pouch_mass = (
         cfg.pouch_density_g_cm3 * foil_area * cfg.pouch_thickness_cm
         * cfg.n_package_layers
     )
 
-    total_mass_g = cathode_mass + anode_mass + se_mass + cu_mass + al_mass + pouch_mass
+    total_mass_g = (
+        cathode_mass + anode_mass + se_mass
+        + cu_mass + al_mass + bipolar_mass + pouch_mass
+    )
 
     return energy_wh / total_mass_g * 1000.0  # Wh/kg

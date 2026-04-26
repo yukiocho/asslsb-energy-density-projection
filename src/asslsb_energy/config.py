@@ -61,6 +61,14 @@ class CellConfig:
     cu_thickness_cm: float = C.DEFAULT_CU_THICKNESS_CM
     al_thickness_cm: float = C.DEFAULT_AL_THICKNESS_CM
 
+    # --- Bipolar stacking ---
+    # When True, the per-cell Cu+Al pair is replaced with a single
+    # bipolar plate per inter-cell interface (n_cathode_layers + 1 plates
+    # total, including end caps). Cu and Al accounting is skipped.
+    bipolar: bool = C.DEFAULT_BIPOLAR
+    bipolar_density_g_cm3: float = C.DEFAULT_BIPOLAR_DENSITY_G_CM3
+    bipolar_thickness_cm: float = C.DEFAULT_BIPOLAR_THICKNESS_CM
+
     # --- Pouch material ---
     pouch_density_g_cm3: float = C.DEFAULT_POUCH_DENSITY_G_CM3
     pouch_thickness_cm: float = C.DEFAULT_POUCH_THICKNESS_CM
