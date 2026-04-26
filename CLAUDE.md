@@ -53,6 +53,8 @@ Default cell: 40-layer stack, 10×5 cm pouch, 1.7 V, sulfide-electrolyte density
 ├── examples/
 │   ├── default_heatmap.py               # reproduces the legacy figure (uses bare-float backward compat)
 │   └── composition_demo.py              # explicit-composition example (single-point Wh/kg comparison)
+├── app/
+│   └── streamlit_app.py                 # minimal interactive web tool — `streamlit run app/streamlit_app.py`
 ├── tests/                               # populated in Phase 2.1+
 │   ├── test_composition.py
 │   └── test_model.py
@@ -103,7 +105,8 @@ Full plan: `docs/roadmap.md`. Yukio prefers to walk one phase at a time and stop
   - [ ] 2.8 Pack-level estimate
 - [ ] Phase 3 — Tests and CI
 - [ ] Phase 4 — Additional outputs
-- [ ] Phase 5 — Streamlit app
+- [ ] Phase 5 — Streamlit app  *(5.1 minimal shell jumped early — 2026-04-26 — to give Yukio a live feedback loop while finishing Phase 2.x)*
+  - [x] 5.1 Minimal shell: 3 sliders + heatmap with operating-point star — 2026-04-26
 - [ ] Phase 6 — AI chat layer (optional)
 - [ ] Phase 7 — Pre-submission polish
 - [ ] Phase 8 — Public release
