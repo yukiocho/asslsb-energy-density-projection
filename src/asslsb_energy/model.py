@@ -144,7 +144,9 @@ def compute_energy_density(
         * cfg.electrolyte_width_cm
         * (thickness_um / 10000.0)  # um -> cm
     )
-    se_mass = cfg.effective_electrolyte_density_g_cm3 * se_volume_cm3 * cfg.n_se_layers
+    # Composite (SE + electrolyte-side binder) density. Reduces to bare
+    # SE density when electrolyte_binder_mass_ratio == 0 (legacy default).
+    se_mass = cfg.effective_se_separator_density_g_cm3 * se_volume_cm3 * cfg.n_se_layers
 
     if cfg.bipolar:
         # One bipolar plate per inter-cell interface, plus 2 end caps:
@@ -233,7 +235,7 @@ def compute_cell_metrics(
         cfg.electrolyte_length_cm * cfg.electrolyte_width_cm
         * (thickness_um / 10000.0)
     )
-    se_mass = cfg.effective_electrolyte_density_g_cm3 * se_volume_cm3 * cfg.n_se_layers
+    se_mass = cfg.effective_se_separator_density_g_cm3 * se_volume_cm3 * cfg.n_se_layers
 
     if cfg.bipolar:
         cu_mass = 0.0
@@ -275,20 +277,24 @@ def compute_cell_metrics(
     # SE separator and pouch volumes are direct from geometry.
     pouch_volume_cm3 = foil_area * cfg.pouch_thickness_cm * cfg.n_package_layers
 
-    # Active-material density defaults to S or Li2S per cathode_active.
+    # Active-material density defaults to S, Li2S, or FeS2 per cathode_active.
     from . import constants as C
-    active_density = (
-        C.DEFAULT_LI2S_DENSITY_G_CM3 if cfg.cathode_active == "Li2S"
-        else C.DEFAULT_SULFUR_DENSITY_G_CM3
-    )
+    if cfg.cathode_active == "Li2S":
+        active_density = C.DEFAULT_LI2S_DENSITY_G_CM3
+    elif cfg.cathode_active == "FeS2":
+        active_density = C.DEFAULT_FES2_DENSITY_G_CM3
+    else:  # "S"
+        active_density = C.DEFAULT_SULFUR_DENSITY_G_CM3
     if full_comp is None:
         # User passed a bare float that couldn't be coerced to a full
         # composition (e.g. w_sulfur > 0.85). Fall back to active-only
         # density, which slightly under-counts the cathode volume.
         composite_solid_density = active_density
     else:
+        # Catholyte (SE mixed inside the composite) can be different from
+        # the separator SE — use the catholyte density here.
         composite_solid_density = full_comp.composite_solid_density_g_cm3(
-            cfg.effective_electrolyte_density_g_cm3,
+            cfg.effective_catholyte_density_g_cm3,
             active_density_g_cm3=active_density,
         )
     cathode_solid_volume = cathode_mass / composite_solid_density
