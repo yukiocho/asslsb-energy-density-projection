@@ -12,9 +12,14 @@ DEFAULT_VOLTAGE_V: float = 1.7
 DEFAULT_SULFUR_SPECIFIC_CAPACITY_MAH_G: float = 1675.0  # theoretical
 # Q(Li2S) = 2 F / M(Li2S) = 2 * 96485 / 45.94 g/mol = 4200 C/g ≈ 1166.7 mAh/g
 DEFAULT_LI2S_SPECIFIC_CAPACITY_MAH_G: float = 1166.7
+# Q(FeS2) = 4 F / M(FeS2) = 4 * 96485 / 119.97 g/mol ≈ 894 mAh/g. Pyrite
+# discharges through two plateaus (Li2FeS2 ≈ 1.7 V, then Fe + 2 Li2S ≈ 1.3 V);
+# the "average voltage" used in the model is ~1.5 V — the UI sets this as
+# the default when FeS2 is selected, but the user can still override.
+DEFAULT_FES2_SPECIFIC_CAPACITY_MAH_G: float = 894.0
 DEFAULT_SULFUR_UTILIZATION: float = 0.9                  # legacy baked this into the constant
 DEFAULT_LITHIUM_SPECIFIC_CAPACITY_MAH_G: float = 3860.0
-DEFAULT_CATHODE_ACTIVE: str = "S"  # one of "S" / "Li2S"
+DEFAULT_CATHODE_ACTIVE: str = "S"  # one of "S" / "Li2S" / "FeS2"
 
 # --- Pouch / cell geometry (cm) ---
 DEFAULT_POUCH_LENGTH_CM: float = 10.0
@@ -36,6 +41,10 @@ DEFAULT_INDIUM_TO_LITHIUM_MASS_RATIO: float = 114.82 / 6.94
 
 # --- Solid electrolyte (default = sulfide, Li6PS5Cl-class) ---
 DEFAULT_ELECTROLYTE_DENSITY_G_CM3: float = 1.64
+# Polymer-binder mass fraction inside the SE separator film. 0.0 = pure
+# SE (legacy bookkeeping). Real cast/extruded SE films often carry a
+# small binder fraction (PTFE / PVDF / SBR) for mechanical integrity.
+DEFAULT_ELECTROLYTE_BINDER_MASS_RATIO: float = 0.0
 
 # --- Current collectors ---
 DEFAULT_CU_DENSITY_G_CM3: float = 8.96
@@ -58,9 +67,23 @@ DEFAULT_POUCH_THICKNESS_CM: float = 88e-4
 
 # --- Cathode component densities (used for composite density / porosity) ---
 DEFAULT_SULFUR_DENSITY_G_CM3: float = 2.07
-DEFAULT_CARBON_DENSITY_G_CM3: float = 2.00       # acetylene black / Super-P
-DEFAULT_BINDER_DENSITY_G_CM3: float = 1.78       # PVDF; PTFE/SBR are similar
+# Apparent (uncompacted) density of the conductive carbon. Realistic in
+# this model because the loose-powder mixing volume dominates before
+# pressing for the porosity calculation; 2.0 g/cm³ would be the
+# crystalline carbon limit and is an over-estimate.
+DEFAULT_CARBON_DENSITY_G_CM3: float = 0.12
+# Cathode-composite binder density. 2.2 g/cm³ matches PTFE; PVDF/SBR are
+# lower (~1.78) — override on CathodeComposition.composite_solid_density_g_cm3
+# when modeling those instead.
+DEFAULT_BINDER_DENSITY_G_CM3: float = 2.2
+# Separator-side binder density. Defaults to a hydrocarbon polymer
+# (ρ ≈ 1.0 g/cm³) — typical of solvent-cast SE films using polyolefin /
+# polyethylene / polypropylene-class binders. Distinct from the cathode
+# binder above, which is usually PTFE.
+DEFAULT_SEPARATOR_BINDER_DENSITY_G_CM3: float = 1.0
 DEFAULT_LI2S_DENSITY_G_CM3: float = 1.66         # used when cathode_active="Li2S"
+# FeS2 (pyrite) crystal density. Used when cathode_active="FeS2".
+DEFAULT_FES2_DENSITY_G_CM3: float = 5.00
 
 # --- Cathode geometry ---
 DEFAULT_CATHODE_POROSITY: float = 0.10           # 10% void fraction

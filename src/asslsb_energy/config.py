@@ -8,7 +8,7 @@ from . import constants as C
 from .electrolyte import Electrolyte
 
 AnodeType = Literal["li_metal", "anodeless", "li_in_alloy"]
-CathodeActive = Literal["S", "Li2S"]
+CathodeActive = Literal["S", "Li2S", "FeS2"]
 
 
 @dataclass(frozen=True)
@@ -28,6 +28,7 @@ class CellConfig:
     voltage_v: float = C.DEFAULT_VOLTAGE_V
     sulfur_specific_capacity_mah_g: float = C.DEFAULT_SULFUR_SPECIFIC_CAPACITY_MAH_G
     li2s_specific_capacity_mah_g: float = C.DEFAULT_LI2S_SPECIFIC_CAPACITY_MAH_G
+    fes2_specific_capacity_mah_g: float = C.DEFAULT_FES2_SPECIFIC_CAPACITY_MAH_G
     sulfur_utilization: float = C.DEFAULT_SULFUR_UTILIZATION
     lithium_specific_capacity_mah_g: float = C.DEFAULT_LITHIUM_SPECIFIC_CAPACITY_MAH_G
     cathode_active: CathodeActive = C.DEFAULT_CATHODE_ACTIVE  # type: ignore[assignment]
@@ -48,12 +49,23 @@ class CellConfig:
     anode_type: AnodeType = C.DEFAULT_ANODE_TYPE  # type: ignore[assignment]
     indium_to_lithium_mass_ratio: float = C.DEFAULT_INDIUM_TO_LITHIUM_MASS_RATIO
 
-    # --- Solid electrolyte ---
+    # --- Solid electrolyte (separator) ---
     # Pass an `Electrolyte` from the library to override the bare density
     # below; if `electrolyte` is set, its density wins. The bare-float
     # field stays for backward compatibility with pre-2.2 callers.
     electrolyte_density_g_cm3: float = C.DEFAULT_ELECTROLYTE_DENSITY_G_CM3
     electrolyte: Electrolyte | None = None
+    # Binder mass fraction *inside* the SE separator film (distinct from
+    # the cathode-composite binder tracked on `CathodeComposition`).
+    # Default 0.0 keeps the legacy bookkeeping of a pure SE film.
+    electrolyte_binder_mass_ratio: float = C.DEFAULT_ELECTROLYTE_BINDER_MASS_RATIO
+
+    # --- Catholyte (the SE mixed *inside* the cathode composite) ---
+    # Independent from the separator electrolyte above so users can pair
+    # e.g. an oxide separator with a sulfide catholyte. Defaults to None,
+    # in which case ``catholyte_density_g_cm3`` (legacy 1.64) is used.
+    catholyte: Electrolyte | None = None
+    catholyte_density_g_cm3: float = C.DEFAULT_ELECTROLYTE_DENSITY_G_CM3
 
     # --- Current collectors ---
     cu_density_g_cm3: float = C.DEFAULT_CU_DENSITY_G_CM3
@@ -121,13 +133,15 @@ class CellConfig:
             theoretical = self.li2s_specific_capacity_mah_g
         elif self.cathode_active == "S":
             theoretical = self.sulfur_specific_capacity_mah_g
+        elif self.cathode_active == "FeS2":
+            theoretical = self.fes2_specific_capacity_mah_g
         else:
             raise ValueError(f"unknown cathode_active {self.cathode_active!r}")
         return theoretical * self.sulfur_utilization
 
     @property
     def effective_electrolyte_density_g_cm3(self) -> float:
-        """Density used for SE-separator mass.
+        """Density of the bare separator solid-electrolyte (no binder).
 
         Prefers ``electrolyte.density_g_cm3`` if an ``Electrolyte`` is set;
         otherwise falls back to the bare ``electrolyte_density_g_cm3`` field.
@@ -135,3 +149,34 @@ class CellConfig:
         if self.electrolyte is not None:
             return self.electrolyte.density_g_cm3
         return self.electrolyte_density_g_cm3
+
+    @property
+    def effective_catholyte_density_g_cm3(self) -> float:
+        """Density of the catholyte mixed inside the composite cathode.
+
+        Prefers ``catholyte.density_g_cm3`` if a catholyte ``Electrolyte``
+        is set; otherwise falls back to the bare ``catholyte_density_g_cm3``
+        field. Independent from the separator (``electrolyte``) so a cell
+        can pair, e.g., an oxide separator with a sulfide catholyte.
+        """
+        if self.catholyte is not None:
+            return self.catholyte.density_g_cm3
+        return self.catholyte_density_g_cm3
+
+    @property
+    def effective_se_separator_density_g_cm3(self) -> float:
+        """Composite density of the SE separator film (SE + binder).
+
+        Mass-fraction harmonic rule: 1/ρ = (1−w_b)/ρ_SE + w_b/ρ_binder.
+        Uses ``DEFAULT_SEPARATOR_BINDER_DENSITY_G_CM3`` (1.0 g/cm³,
+        hydrocarbon polymer) for ρ_binder — distinct from the cathode
+        binder (PTFE, 2.2 g/cm³). With ``electrolyte_binder_mass_ratio == 0``
+        this collapses to the bare SE density, preserving legacy regression.
+        """
+        w_b = self.electrolyte_binder_mass_ratio
+        if w_b <= 0.0:
+            return self.effective_electrolyte_density_g_cm3
+        return 1.0 / (
+            (1.0 - w_b) / self.effective_electrolyte_density_g_cm3
+            + w_b / C.DEFAULT_SEPARATOR_BINDER_DENSITY_G_CM3
+        )

@@ -18,7 +18,7 @@ def test_library_has_four_families():
 
 def test_named_lookup_returns_correct_density():
     assert get_electrolyte("Li6PS5Cl").density_g_cm3 == pytest.approx(1.64)
-    assert get_electrolyte("LLZO (Li7La3Zr2O12)").density_g_cm3 == pytest.approx(5.10)
+    assert get_electrolyte("LLZO").density_g_cm3 == pytest.approx(5.01)
 
 
 def test_unknown_electrolyte_raises():

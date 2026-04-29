@@ -5,10 +5,23 @@ Run locally:
 
 Three operating-point sliders (electrolyte thickness, sulfur weight ratio,
 cathode loading) drive the Wh/kg, Wh/L, and pack-level metrics, plus a
-heatmap with a star at the operating point. The sidebar exposes every
-Phase 2 design knob: electrolyte material, anode type, cathode active,
-bipolar stacking, porosity, and cell-to-pack ratio. Heatmap math is
-cached on (thickness, config) so primary sliders stay interactive.
+heatmap with a star at the operating point. The sidebar's "Detail
+setting" section exposes every CellConfig knob, organized into Cathode /
+Electrolyte / Anode / Cell-level groups. Heatmap math is cached on
+(thickness, config) so primary sliders stay interactive.
+
+Cathode-composite coupling rule (only affects the operating-point readout;
+the heatmap fill ignores carbon/binder/catholyte because Wh/kg depends
+only on total cathode mass and w_sulfur):
+- Sulfur is fixed by the main slider.
+- Defaults: w_carbon = w_sulfur / 2, w_cathode_binder = 0.005, w_catholyte = remainder.
+- Editing carbon → catholyte rebalances.
+- Editing cathode binder → catholyte rebalances.
+- Editing catholyte → carbon rebalances.
+
+Separator-side binder (electrolyte_binder_mass_ratio on CellConfig) is a
+separate mass-fraction inside the SE film. It shifts Wh/kg (changes SE
+density and therefore separator mass) but not Wh/L (SE volume is geometric).
 """
 from __future__ import annotations
 
@@ -16,9 +29,11 @@ import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.cm as cm
 from matplotlib.colors import to_hex
+from matplotlib.ticker import MultipleLocator
 import streamlit as st
 
 from asslsb_energy import (
+    CathodeComposition,
     CellConfig,
     ELECTROLYTE_LIBRARY,
     compute_cell_metrics,
@@ -34,11 +49,136 @@ GRID_RES = 250  # 250x250 = ~10x faster than the legacy 500x500 and visually ide
 APP_CONTOUR_LEVELS = tuple(range(100, 1001, 100))
 APP_CONTOUR_COLORS = [to_hex(cm.Blues(v)) for v in np.linspace(0.30, 1.0, len(APP_CONTOUR_LEVELS))]
 
+DEFAULT_BINDER_FRACTION = 0.005
+
+# Per-active-material default average voltage (V vs Li). Applied as a
+# *default* when the user picks an active material; the Cell-level voltage
+# input still accepts an override afterward.
+DEFAULT_VOLTAGE_PER_ACTIVE = {
+    "S": 1.7,
+    "Li2S": 1.7,
+    "FeS2": 1.5,  # two-plateau pyrite, ~1.7 V then ~1.3 V → ~1.5 V average
+}
+
+# Operating-point variables that can be "fixed" to become the heatmap's
+# constant. Exactly one is fixed at a time; the other two become axes.
+FIX_OPTIONS = ("thickness", "sulfur", "loading")
+
+
+def _on_cathode_active_change() -> None:
+    """When the user picks a new active material, snap voltage to its default."""
+    active = st.session_state.cathode_active
+    st.session_state.voltage_v = DEFAULT_VOLTAGE_PER_ACTIVE.get(active, 1.7)
+    # Anodeless requires Li2S (it's a no-Li-source design); revert if user
+    # had it selected before switching to a non-pre-lithiated active.
+    if active != "Li2S" and st.session_state.get("anode_type") == "anodeless":
+        st.session_state.anode_type = "li_metal"
+
+
+def _ensure_fix_state() -> None:
+    """Initialize the fix-variable session state. Default: fix thickness."""
+    st.session_state.setdefault("fix_var", "thickness")
+    for v in FIX_OPTIONS:
+        st.session_state.setdefault(
+            f"fix_chk_{v}", v == st.session_state.fix_var
+        )
+
+
+def _on_fix_click(which: str) -> None:
+    """Mutual-exclusion guard for the three Fix checkboxes."""
+    chk = f"fix_chk_{which}"
+    if st.session_state[chk]:
+        st.session_state.fix_var = which
+        for v in FIX_OPTIONS:
+            if v != which:
+                st.session_state[f"fix_chk_{v}"] = False
+    else:
+        # Re-check: exactly one variable must always be fixed.
+        if st.session_state.fix_var == which:
+            st.session_state[chk] = True
+
+
+def _set_linked(key: str, value: float) -> None:
+    """Write to the canonical key AND the paired slider/input keys so a
+    rebalance callback's update is visible on the next render."""
+    st.session_state[key] = value
+    sk = f"_slider__{key}"
+    ik = f"_input__{key}"
+    if sk in st.session_state:
+        st.session_state[sk] = value
+    if ik in st.session_state:
+        st.session_state[ik] = value
+
+
+def _linked_value(
+    label: str,
+    *,
+    min_value: float,
+    max_value: float,
+    default: float,
+    step: float,
+    key: str,
+    on_change=None,
+    help: str | None = None,
+    fmt: str | None = None,
+    input_step: float | None = None,
+) -> float:
+    """Slider + number_input that share `key` as their canonical value.
+
+    The slider gives a draggable track; the number_input accepts typed
+    values at sub-step precision. Both clamp to [min_value, max_value].
+    Any user `on_change` runs after the canonical key is up-to-date, so
+    rebalance logic can read `st.session_state[key]` directly. To update
+    *other* linked keys from inside `on_change`, use `_set_linked`.
+    """
+    sk = f"_slider__{key}"
+    ik = f"_input__{key}"
+    canonical = st.session_state.get(key, default)
+    st.session_state.setdefault(key, canonical)
+    st.session_state.setdefault(sk, canonical)
+    st.session_state.setdefault(ik, canonical)
+
+    def _from_slider() -> None:
+        v = float(st.session_state[sk])
+        st.session_state[key] = v
+        st.session_state[ik] = v
+        if on_change is not None:
+            on_change()
+
+    def _from_input() -> None:
+        v = max(min_value, min(max_value, float(st.session_state[ik])))
+        # Snap the slider knob to the nearest step so Streamlit doesn't
+        # warn about off-step values; the canonical / input value stays
+        # at the user's typed precision.
+        snapped = min_value + round((v - min_value) / step) * step
+        snapped = round(max(min_value, min(max_value, snapped)), 6)
+        st.session_state[key] = v
+        st.session_state[sk] = snapped
+        st.session_state[ik] = v
+        if on_change is not None:
+            on_change()
+
+    col_s, col_i = st.columns([3, 2])
+    with col_s:
+        st.slider(
+            label, min_value=min_value, max_value=max_value, step=step,
+            key=sk, on_change=_from_slider, help=help, format=fmt,
+        )
+    with col_i:
+        st.number_input(
+            label, min_value=min_value, max_value=max_value,
+            step=input_step if input_step is not None else step / 10.0,
+            key=ik, on_change=_from_input, format=fmt,
+            label_visibility="hidden",
+        )
+    return float(st.session_state[key])
+
 
 @st.cache_data(show_spinner=False)
 def _compute_grid(thickness_um: float, config: CellConfig):
+    """Fix thickness: X = loading (mg/cm²), Y = sulfur ratio (%)."""
     p_vals = np.linspace(0.15, 0.80, GRID_RES) * 100  # sulfur ratio, %
-    x_vals = np.linspace(0.0, 40.0, GRID_RES)         # loading, mg/cm^2
+    x_vals = np.linspace(0.0, 50.0, GRID_RES)         # loading, mg/cm^2
     X, P = np.meshgrid(x_vals, p_vals)
     Z = compute_energy_density(
         thickness_um=thickness_um,
@@ -47,6 +187,111 @@ def _compute_grid(thickness_um: float, config: CellConfig):
         config=config,
     )
     return X, P, Z
+
+
+@st.cache_data(show_spinner=False)
+def _compute_grid_thickness_loading(sulfur_frac: float, config: CellConfig):
+    """Fix sulfur ratio: X = SSE separator thickness (μm), Y = loading (mg/cm²)."""
+    t_vals = np.linspace(5.0, 500.0, GRID_RES)
+    l_vals = np.linspace(0.0, 50.0, GRID_RES)
+    T, L = np.meshgrid(t_vals, l_vals)
+    Z = compute_energy_density(
+        thickness_um=T,
+        composition=sulfur_frac,
+        cathode_loading_mg_cm2=L,
+        config=config,
+    )
+    return T, L, Z
+
+
+@st.cache_data(show_spinner=False)
+def _compute_grid_thickness_sulfur(loading_mg_cm2: float, config: CellConfig):
+    """Fix loading: X = SSE separator thickness (μm), Y = sulfur ratio (%)."""
+    t_vals = np.linspace(5.0, 500.0, GRID_RES)
+    p_vals = np.linspace(0.15, 0.80, GRID_RES) * 100
+    T, P = np.meshgrid(t_vals, p_vals)
+    Z = compute_energy_density(
+        thickness_um=T,
+        composition=P / 100.0,
+        cathode_loading_mg_cm2=loading_mg_cm2,
+        config=config,
+    )
+    return T, P, Z
+
+
+def _defaults_from_sulfur(s: float) -> tuple[float, float, float]:
+    """Return (carbon, binder, catholyte) defaults for a given sulfur fraction."""
+    binder = DEFAULT_BINDER_FRACTION
+    carbon = max(0.0, min(s / 2.0, 1.0 - s - binder))
+    catholyte = max(0.0, 1.0 - s - carbon - binder)
+    return carbon, binder, catholyte
+
+
+def _ensure_composition_state() -> None:
+    if "w_carbon" in st.session_state:
+        return
+    s = st.session_state.get("sulfur_pct", 45.0) / 100.0
+    c, b, e = _defaults_from_sulfur(s)
+    st.session_state.w_carbon = c
+    st.session_state.w_cathode_binder = b
+    st.session_state.w_catholyte = e
+
+
+def _on_sulfur_change() -> None:
+    s = st.session_state.sulfur_pct / 100.0
+    c, b, e = _defaults_from_sulfur(s)
+    _set_linked("w_carbon", c)
+    _set_linked("w_cathode_binder", b)
+    _set_linked("w_catholyte", e)
+
+
+def _on_carbon_change() -> None:
+    s = st.session_state.sulfur_pct / 100.0
+    c = st.session_state.w_carbon
+    b = st.session_state.w_cathode_binder
+    new_e = 1.0 - s - c - b
+    if new_e < 0:
+        _set_linked("w_carbon", max(0.0, 1.0 - s - b))
+        _set_linked("w_catholyte", 0.0)
+    else:
+        _set_linked("w_catholyte", new_e)
+
+
+def _on_cathode_binder_change() -> None:
+    s = st.session_state.sulfur_pct / 100.0
+    c = st.session_state.w_carbon
+    b = st.session_state.w_cathode_binder
+    new_e = 1.0 - s - c - b
+    if new_e < 0:
+        _set_linked("w_cathode_binder", max(0.0, 1.0 - s - c))
+        _set_linked("w_catholyte", 0.0)
+    else:
+        _set_linked("w_catholyte", new_e)
+
+
+def _on_catholyte_change() -> None:
+    s = st.session_state.sulfur_pct / 100.0
+    e = st.session_state.w_catholyte
+    b = st.session_state.w_cathode_binder
+    new_c = 1.0 - s - e - b
+    if new_c < 0:
+        _set_linked("w_catholyte", max(0.0, 1.0 - s - b))
+        _set_linked("w_carbon", 0.0)
+    else:
+        _set_linked("w_carbon", new_c)
+
+
+def _operating_composition() -> CathodeComposition | float:
+    s = st.session_state.sulfur_pct / 100.0
+    c = st.session_state.w_carbon
+    b = st.session_state.w_cathode_binder
+    e = st.session_state.w_catholyte
+    try:
+        return CathodeComposition(
+            w_sulfur=s, w_carbon=c, w_binder=b, w_catholyte=e,
+        )
+    except ValueError:
+        return s  # fall back to model's from_sulfur_ratio defaults
 
 
 def main() -> None:
@@ -62,63 +307,216 @@ def main() -> None:
         "pack-level metrics update live."
     )
 
+    _ensure_composition_state()
+    _ensure_fix_state()
+
     with st.sidebar:
         st.header("Operating point")
-        thickness_um = st.slider(
-            "Electrolyte thickness (μm)",
-            min_value=10.0, max_value=200.0, value=50.0, step=1.0,
-        )
-        sulfur_pct = st.slider(
-            "Sulfur weight ratio (%)",
-            min_value=15.0, max_value=80.0, value=45.0, step=0.5,
-        )
-        loading = st.slider(
-            "Total cathode loading (mg/cm²)",
-            min_value=1.0, max_value=40.0, value=20.0, step=0.5,
+        st.caption(
+            "Tick **Fix this** on the variable you want held constant for "
+            "the heatmap; the other two become its axes."
         )
 
-        with st.expander("Cell configuration", expanded=False):
-            voltage = st.number_input(
-                "Nominal voltage (V)", min_value=0.5, max_value=4.5,
-                value=1.7, step=0.1,
+        st.checkbox(
+            "Fix this — electrolyte thickness",
+            key="fix_chk_thickness",
+            on_change=_on_fix_click, args=("thickness",),
+        )
+        thickness_um = _linked_value(
+            "Electrolyte thickness (μm)",
+            min_value=5.0, max_value=500.0, default=50.0, step=0.5,
+            key="thickness_um", fmt="%.2f",
+        )
+
+        st.checkbox(
+            "Fix this — sulfur weight ratio",
+            key="fix_chk_sulfur",
+            on_change=_on_fix_click, args=("sulfur",),
+        )
+        sulfur_pct = _linked_value(
+            "Sulfur weight ratio (%)",
+            min_value=15.0, max_value=80.0, default=45.0, step=0.1,
+            key="sulfur_pct", on_change=_on_sulfur_change, fmt="%.2f",
+        )
+
+        st.checkbox(
+            "Fix this — total cathode loading",
+            key="fix_chk_loading",
+            on_change=_on_fix_click, args=("loading",),
+        )
+        loading = _linked_value(
+            "Total cathode loading (mg/cm²)",
+            min_value=0.0, max_value=50.0, default=20.0, step=0.1,
+            key="loading", fmt="%.2f",
+        )
+
+        st.header("Detail setting")
+
+        with st.expander("Cathode", expanded=False):
+            # Initialize cathode_active in session state before rendering
+            # the radio so the FeS2 → 1.5 V auto-snap callback works.
+            st.session_state.setdefault("cathode_active", "S")
+            cathode_active = st.radio(
+                "Active material type",
+                options=["S", "Li2S", "FeS2"],
+                key="cathode_active",
+                on_change=_on_cathode_active_change,
+                horizontal=True,
+                help="Picking FeS2 auto-sets the average voltage to 1.5 V "
+                "(two-plateau pyrite). You can still override on the "
+                "Cell level tab.",
             )
-            n_layers = st.number_input(
-                "Layer count", min_value=1, max_value=200,
-                value=40, step=1,
-            )
-            utilization = st.slider(
-                "Sulfur utilization", min_value=0.1, max_value=1.0,
-                value=0.9, step=0.05,
-            )
-            electrolyte_name = st.selectbox(
-                "Solid electrolyte",
+            catholyte_name = st.selectbox(
+                "Catholyte (SE inside the composite)",
                 options=list(ELECTROLYTE_LIBRARY.keys()),
                 index=0,
-                help="Library lookup: density wins over manual override.",
+                key="catholyte_name",
+                help="Solid electrolyte mixed inside the cathode composite "
+                "for ionic transport. Independent from the separator.",
             )
-            cathode_active = st.radio(
-                "Cathode active material",
-                options=["S", "Li2S"], index=0, horizontal=True,
+            utilization = _linked_value(
+                "Active material utilization",
+                min_value=0.1, max_value=1.0, default=0.9, step=0.01,
+                key="utilization", fmt="%.3f",
             )
-            anode_type = st.radio(
-                "Anode type",
-                options=["li_metal", "anodeless", "li_in_alloy"],
-                index=0,
+            st.caption(
+                "Composite mass fractions (sulfur is set above). Editing "
+                "carbon or cathode binder rebalances catholyte; editing "
+                "catholyte rebalances carbon."
             )
-            bipolar = st.checkbox(
-                "Bipolar stacking (replace per-cell Cu+Al with one bipolar plate)",
-                value=False,
+            _linked_value(
+                "Conductive agent (carbon) mass ratio",
+                min_value=0.0, max_value=0.60, default=0.225, step=0.001,
+                key="w_carbon", on_change=_on_carbon_change, fmt="%.4f",
             )
-            cathode_porosity = st.slider(
-                "Cathode porosity", min_value=0.0, max_value=0.40,
-                value=0.10, step=0.01,
+            _linked_value(
+                "Catholyte mass ratio",
+                min_value=0.0, max_value=0.85, default=0.32, step=0.001,
+                key="w_catholyte", on_change=_on_catholyte_change, fmt="%.4f",
+            )
+            _linked_value(
+                "Cathode binder mass ratio (PTFE)",
+                min_value=0.0, max_value=0.20, default=0.005, step=0.001,
+                key="w_cathode_binder", on_change=_on_cathode_binder_change,
+                fmt="%.4f",
+                help="PTFE binder in the cathode composite, ρ = 2.2 g/cm³. "
+                "If you're modeling PVDF/SBR instead (~1.78 g/cm³) the "
+                "Wh/L numbers will be slightly off — override the binder "
+                "density in the source if needed.",
+            )
+            cathode_porosity = _linked_value(
+                "Cathode porosity",
+                min_value=0.0, max_value=0.40, default=0.10, step=0.005,
+                key="cathode_porosity", fmt="%.3f",
                 help="Void fraction of the pressed composite. Affects Wh/L only.",
             )
-            cell_to_pack_ratio = st.slider(
-                "Cell-to-pack ratio", min_value=0.50, max_value=1.0,
-                value=0.75, step=0.01,
-                help="Active-cell mass/volume share of a real pack "
-                "(busbars, BMS, cooling, structure consume the rest).",
+
+        with st.expander("Electrolyte", expanded=False):
+            electrolyte_name = st.selectbox(
+                "Separator electrolyte type",
+                options=list(ELECTROLYTE_LIBRARY.keys()),
+                index=0,
+                help="Solid electrolyte for the separator layer between "
+                "anode and cathode. Independent from the catholyte.",
+            )
+            electrolyte_binder = _linked_value(
+                "Separator binder mass ratio (hydrocarbon polymer)",
+                min_value=0.0, max_value=0.20, default=0.0, step=0.001,
+                key="electrolyte_binder", fmt="%.4f",
+                help="Polymer binder mixed into the SE separator film. "
+                "Calculated using a hydrocarbon polymer (e.g. polyolefin / "
+                "PE / PP-class) as the example, ρ = 1.0 g/cm³ — distinct "
+                "from the cathode-side PTFE binder (2.2 g/cm³). Affects "
+                "Wh/kg only (SE volume is geometric).",
+            )
+            # Electrolyte porosity not yet in the model — placeholder for
+            # a future Phase 2.x feature.
+
+        with st.expander("Anode", expanded=False):
+            # Anodeless only makes sense with a pre-lithiated cathode
+            # (Li2S), since that design supplies all the Li from the
+            # cathode side. With S or FeS2 the cell needs a Li source on
+            # the anode, so we hide "anodeless" from the radio.
+            if cathode_active == "Li2S":
+                anode_options = ["li_metal", "anodeless", "li_in_alloy"]
+            else:
+                anode_options = ["li_metal", "li_in_alloy"]
+                if st.session_state.get("anode_type") == "anodeless":
+                    st.session_state.anode_type = "li_metal"
+            st.session_state.setdefault("anode_type", "li_metal")
+            anode_type = st.radio(
+                "Anode type",
+                options=anode_options,
+                key="anode_type",
+                help=(
+                    "Anodeless designs need pre-lithiated cathodes (Li2S). "
+                    "Pick Li2S as the active material to enable it."
+                    if cathode_active != "Li2S"
+                    else None
+                ),
+            )
+            np_ratio = _linked_value(
+                "N/P ratio",
+                min_value=1.0, max_value=3.0, default=1.5, step=0.01,
+                key="np_ratio", fmt="%.2f",
+            )
+
+        with st.expander("Cell level", expanded=False):
+            # `voltage_v` lives in session_state so the cathode-active
+            # callback can reset it to the per-active default (FeS2 → 1.5 V).
+            st.session_state.setdefault("voltage_v", 1.7)
+            voltage = st.number_input(
+                "Average voltage (V)",
+                min_value=0.5, max_value=4.5, step=0.01,
+                format="%.3f",
+                key="voltage_v",
+                help="Auto-set when you pick an active material on the "
+                "Cathode tab. You can still override here.",
+            )
+            n_layers = st.number_input(
+                "Layer count",
+                min_value=1, max_value=200, value=40, step=1,
+            )
+            st.caption(
+                "**Pouch sizes** are the cathode/anode active footprint. "
+                "The SE separator, current-collector foils and pouch "
+                "material are automatically 0.2 cm larger on each side."
+            )
+            col_l, col_w = st.columns(2)
+            with col_l:
+                pouch_length = st.number_input(
+                    "Cathode/anode length (cm)",
+                    min_value=1.0, max_value=50.0, value=10.0, step=0.1,
+                    format="%.2f",
+                )
+            with col_w:
+                pouch_width = st.number_input(
+                    "Cathode/anode width (cm)",
+                    min_value=1.0, max_value=50.0, value=5.0, step=0.1,
+                    format="%.2f",
+                )
+            st.caption(
+                f"Separator / foils / pouch: "
+                f"{float(pouch_length) + 0.2:.2f} × "
+                f"{float(pouch_width) + 0.2:.2f} cm"
+            )
+            bipolar = st.checkbox(
+                "Bipolar stacking",
+                value=False,
+                help=(
+                    "Replaces the per-cell Cu (6 µm) + Al (10 µm) foil "
+                    "pair with a single bipolar foil per inter-cell "
+                    "interface. Default bipolar plate: aluminum-equivalent "
+                    "(ρ = 2.70 g/cm³, 10 µm) — real Li-S bipolar stacks "
+                    "often use Al-Cu clad or stainless steel to avoid Li "
+                    "corrosion on the anode side."
+                ),
+            )
+            cell_to_pack_ratio = _linked_value(
+                "Cell-to-pack ratio",
+                min_value=0.50, max_value=1.0, default=0.75, step=0.005,
+                key="cell_to_pack_ratio", fmt="%.3f",
+                help="Active-cell mass/volume share of a real pack.",
             )
 
     config = CellConfig(
@@ -126,16 +524,24 @@ def main() -> None:
         n_cathode_layers=int(n_layers),
         sulfur_utilization=float(utilization),
         electrolyte=ELECTROLYTE_LIBRARY[electrolyte_name],
+        electrolyte_binder_mass_ratio=float(electrolyte_binder),
+        catholyte=ELECTROLYTE_LIBRARY[catholyte_name],
         cathode_active=cathode_active,
         anode_type=anode_type,
+        anode_np_ratio=float(np_ratio),
         bipolar=bool(bipolar),
         cathode_porosity=float(cathode_porosity),
         cell_to_pack_ratio=float(cell_to_pack_ratio),
+        pouch_length_cm=float(pouch_length),
+        pouch_width_cm=float(pouch_width),
+        electrolyte_length_cm=float(pouch_length) + 0.2,
+        electrolyte_width_cm=float(pouch_width) + 0.2,
     )
 
+    composition_op = _operating_composition()
     metrics = compute_cell_metrics(
         thickness_um=thickness_um,
-        composition=sulfur_pct / 100.0,
+        composition=composition_op,
         cathode_loading_mg_cm2=loading,
         config=config,
     )
@@ -158,8 +564,20 @@ def main() -> None:
         st.write(f"**Sulfur ratio:** {sulfur_pct:.1f} %")
         st.write(f"**Cathode loading:** {loading:.1f} mg/cm²")
         st.write(
+            f"**Cathode composite:** {cathode_active} {sulfur_pct:.1f}% · "
+            f"C {st.session_state.w_carbon * 100:.1f}% · "
+            f"PTFE {st.session_state.w_cathode_binder * 100:.1f}% · "
+            f"catholyte {st.session_state.w_catholyte * 100:.1f}%"
+        )
+        st.write(f"**Catholyte:** {catholyte_name}")
+        st.write(
+            f"**Separator:** {electrolyte_name} + "
+            f"{config.electrolyte_binder_mass_ratio * 100:.1f}% "
+            f"hydrocarbon polymer"
+        )
+        st.write(
             f"**Stack:** {config.n_cathode_layers}-layer, "
-            f"{config.pouch_length_cm:.0f}×{config.pouch_width_cm:.0f} cm pouch"
+            f"{config.pouch_length_cm:.1f}×{config.pouch_width_cm:.1f} cm pouch"
             + (" · bipolar" if config.bipolar else "")
         )
         st.write(
@@ -167,20 +585,51 @@ def main() -> None:
         )
 
     with col_plot:
-        X, P, Z = _compute_grid(thickness_um, config)
+        fix_var = st.session_state.fix_var
+        if fix_var == "thickness":
+            X1, X2, Z = _compute_grid(thickness_um, config)
+            xlabel = "Total cathode loading (mg/cm²)"
+            ylabel = "Sulfur weight ratio (%)"
+            star_x, star_y = loading, sulfur_pct
+            x_minor, y_minor = 5.0, 5.0
+            fixed_label = f"Electrolyte thickness = {thickness_um:.1f} μm"
+        elif fix_var == "sulfur":
+            X1, X2, Z = _compute_grid_thickness_loading(sulfur_pct / 100.0, config)
+            xlabel = "SSE separator thickness (μm)"
+            ylabel = "Total cathode loading (mg/cm²)"
+            star_x, star_y = thickness_um, loading
+            x_minor, y_minor = 25.0, 5.0
+            fixed_label = f"Sulfur weight ratio = {sulfur_pct:.1f} %"
+        else:  # "loading"
+            X1, X2, Z = _compute_grid_thickness_sulfur(loading, config)
+            xlabel = "SSE separator thickness (μm)"
+            ylabel = "Sulfur weight ratio (%)"
+            star_x, star_y = thickness_um, sulfur_pct
+            x_minor, y_minor = 25.0, 5.0
+            fixed_label = f"Total cathode loading = {loading:.1f} mg/cm²"
+
         fig, ax = plt.subplots(figsize=(7.5, 6.0))
         plot_heatmap(
-            Z, X, P, config, ax=ax,
+            Z, X1, X2, config, ax=ax,
             levels=APP_CONTOUR_LEVELS,
             level_colors=APP_CONTOUR_COLORS,
             label_positions=None,  # auto-place labels for the 10-line gradient
-            annotation=f"Sulfur utilization = {config.sulfur_utilization * 100:.0f}%",
+            annotation=(
+                f"{fixed_label}\n"
+                f"Sulfur utilization = {config.sulfur_utilization * 100:.0f}%"
+            ),
             label_fontsize=15,
             tick_fontsize=13,
             clabel_fontsize=11,
             annotation_fontsize=14,
         )
-        ax.plot(loading, sulfur_pct, marker="*", color="#22c55e",
+        # Override the legacy hardcoded labels and minor-tick spacing for
+        # the alternate-axes views.
+        ax.set_xlabel(xlabel, fontsize=15, labelpad=4)
+        ax.set_ylabel(ylabel, fontsize=15, labelpad=7)
+        ax.xaxis.set_minor_locator(MultipleLocator(x_minor))
+        ax.yaxis.set_minor_locator(MultipleLocator(y_minor))
+        ax.plot(star_x, star_y, marker="*", color="#22c55e",
                 markersize=20, markeredgecolor="white", markeredgewidth=1.4,
                 linestyle="None")
         st.pyplot(fig, clear_figure=True)

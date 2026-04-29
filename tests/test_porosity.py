@@ -29,11 +29,17 @@ def test_composite_density_pure_sulfur_returns_sulfur_density():
 
 def test_composite_density_harmonic_rule():
     """1/ρ = w_S/ρ_S + w_C/ρ_C + w_B/ρ_B + w_E/ρ_E"""
+    from asslsb_energy import constants as C
     c = CathodeComposition(
         w_sulfur=0.60, w_carbon=0.15, w_binder=0.05, w_catholyte=0.20
     )
     rho_e = 1.64  # sulfide
-    expected = 1.0 / (0.60/2.07 + 0.15/2.00 + 0.05/1.78 + 0.20/rho_e)
+    expected = 1.0 / (
+        0.60 / C.DEFAULT_SULFUR_DENSITY_G_CM3
+        + 0.15 / C.DEFAULT_CARBON_DENSITY_G_CM3
+        + 0.05 / C.DEFAULT_BINDER_DENSITY_G_CM3
+        + 0.20 / rho_e
+    )
     assert c.composite_solid_density_g_cm3(electrolyte_density_g_cm3=rho_e) == pytest.approx(
         expected, rel=1e-12
     )
