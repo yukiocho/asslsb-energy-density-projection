@@ -1,0 +1,4 @@
+# Streamlit Community Cloud reads this file to install dependencies.
+# It points at the package itself with the `app` extra so streamlit + the
+# model + plotting + IO all land in the deploy environment.
+.[app]

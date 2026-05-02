@@ -26,6 +26,7 @@ density and therefore separator mass) but not Wh/L (SE volume is geometric).
 from __future__ import annotations
 
 import dataclasses
+import io
 
 import numpy as np
 import matplotlib.pyplot as plt
@@ -294,6 +295,103 @@ def _on_catholyte_change() -> None:
         _set_linked("w_carbon", new_c)
 
 
+def _apply_loaded_config(cfg: CellConfig) -> None:
+    """Push the loaded ``CellConfig``'s fields into ``st.session_state`` so
+    every sidebar widget reflects the loaded values on the next rerun.
+
+    Operating-point sliders (thickness / sulfur / loading) and composition
+    fractions (carbon / catholyte / cathode-binder) are NOT in CellConfig,
+    so they're left untouched by a load. Fields that the streamlit app
+    doesn't expose (foil densities, etc.) are also ignored — the next
+    config-build will fall back to whatever the loaded YAML or defaults
+    say for those, which is correct.
+    """
+    # Direct-keyed widgets.
+    st.session_state["voltage_v"] = float(cfg.voltage_v)
+    st.session_state["cathode_active"] = cfg.cathode_active
+    st.session_state["anode_type"] = cfg.anode_type
+    st.session_state["n_layers"] = int(cfg.n_cathode_layers)
+    st.session_state["pouch_length"] = float(cfg.pouch_length_cm)
+    st.session_state["pouch_width"] = float(cfg.pouch_width_cm)
+    st.session_state["bipolar"] = bool(cfg.bipolar)
+
+    # Linked-slider pairs (canonical + slider + input keys all updated).
+    _set_linked("utilization", float(cfg.sulfur_utilization))
+    _set_linked("electrolyte_binder", float(cfg.electrolyte_binder_mass_ratio))
+    _set_linked("cathode_porosity", float(cfg.cathode_porosity))
+    _set_linked("np_ratio", float(cfg.anode_np_ratio))
+    _set_linked("cell_to_pack_ratio", float(cfg.cell_to_pack_ratio))
+
+    # Electrolyte / catholyte selectboxes use the material name as the
+    # session-state value. Fall back gracefully if the loaded config's
+    # Electrolyte name isn't in the current library (e.g., user
+    # serialized with a custom material).
+    if cfg.electrolyte is not None and cfg.electrolyte.name in ELECTROLYTE_LIBRARY:
+        st.session_state["electrolyte_name"] = cfg.electrolyte.name
+    if cfg.catholyte is not None and cfg.catholyte.name in ELECTROLYTE_LIBRARY:
+        st.session_state["catholyte_name"] = cfg.catholyte.name
+
+
+def _build_heatmap_figure(
+    thickness_um: float,
+    sulfur_pct: float,
+    loading: float,
+    config: CellConfig,
+):
+    """Build the heatmap figure for the current operating point + config.
+
+    Pulled out of the col_plot block so the same figure can be used
+    for both display (st.pyplot) and PDF export (savefig). The
+    "fixed variable" mode is read from session_state.fix_var.
+    """
+    fix_var = st.session_state.fix_var
+    if fix_var == "thickness":
+        X1, X2, Z = _compute_grid(thickness_um, config)
+        xlabel = "Total cathode loading (mg/cm²)"
+        ylabel = "Sulfur weight ratio (%)"
+        star_x, star_y = loading, sulfur_pct
+        x_minor, y_minor = 5.0, 5.0
+        fixed_label = f"Electrolyte thickness = {thickness_um:.1f} μm"
+    elif fix_var == "sulfur":
+        X1, X2, Z = _compute_grid_thickness_loading(sulfur_pct / 100.0, config)
+        xlabel = "SSE separator thickness (μm)"
+        ylabel = "Total cathode loading (mg/cm²)"
+        star_x, star_y = thickness_um, loading
+        x_minor, y_minor = 25.0, 5.0
+        fixed_label = f"Sulfur weight ratio = {sulfur_pct:.1f} %"
+    else:  # "loading"
+        X1, X2, Z = _compute_grid_thickness_sulfur(loading, config)
+        xlabel = "SSE separator thickness (μm)"
+        ylabel = "Sulfur weight ratio (%)"
+        star_x, star_y = thickness_um, sulfur_pct
+        x_minor, y_minor = 25.0, 5.0
+        fixed_label = f"Total cathode loading = {loading:.1f} mg/cm²"
+
+    fig, ax = plt.subplots(figsize=(7.5, 6.0))
+    plot_heatmap(
+        Z, X1, X2, config, ax=ax,
+        levels=APP_CONTOUR_LEVELS,
+        level_colors=APP_CONTOUR_COLORS,
+        label_positions=None,  # auto-place labels for the 10-line gradient
+        annotation=(
+            f"{fixed_label}\n"
+            f"Sulfur utilization = {config.sulfur_utilization * 100:.0f}%"
+        ),
+        label_fontsize=15,
+        tick_fontsize=13,
+        clabel_fontsize=11,
+        annotation_fontsize=14,
+    )
+    ax.set_xlabel(xlabel, fontsize=15, labelpad=4)
+    ax.set_ylabel(ylabel, fontsize=15, labelpad=7)
+    ax.xaxis.set_minor_locator(MultipleLocator(x_minor))
+    ax.yaxis.set_minor_locator(MultipleLocator(y_minor))
+    ax.plot(star_x, star_y, marker="*", color="#22c55e",
+            markersize=20, markeredgecolor="white", markeredgewidth=1.4,
+            linestyle="None")
+    return fig
+
+
 def _operating_composition() -> CathodeComposition | float:
     s = st.session_state.sulfur_pct / 100.0
     c = st.session_state.w_carbon
@@ -425,10 +523,11 @@ def main() -> None:
             )
 
         with st.expander("Electrolyte", expanded=False):
+            st.session_state.setdefault("electrolyte_name", list(ELECTROLYTE_LIBRARY.keys())[0])
             electrolyte_name = st.selectbox(
                 "Separator electrolyte type",
                 options=list(ELECTROLYTE_LIBRARY.keys()),
-                index=0,
+                key="electrolyte_name",
                 help="Solid electrolyte for the separator layer between "
                 "anode and cathode. Independent from the catholyte.",
             )
@@ -486,36 +585,41 @@ def main() -> None:
                 help="Auto-set when you pick an active material on the "
                 "Cathode tab. You can still override here.",
             )
+            st.session_state.setdefault("n_layers", 40)
             n_layers = st.number_input(
                 "Layer count",
-                min_value=1, max_value=200, value=40, step=1,
+                min_value=1, max_value=200, step=1,
+                key="n_layers",
             )
             st.caption(
                 "**Pouch sizes** are the cathode/anode active footprint. "
                 "The SE separator, current-collector foils and pouch "
                 "material are automatically 0.2 cm larger on each side."
             )
+            st.session_state.setdefault("pouch_length", 10.0)
+            st.session_state.setdefault("pouch_width", 5.0)
             col_l, col_w = st.columns(2)
             with col_l:
                 pouch_length = st.number_input(
                     "Cathode/anode length (cm)",
-                    min_value=1.0, max_value=50.0, value=10.0, step=0.1,
-                    format="%.2f",
+                    min_value=1.0, max_value=50.0, step=0.1,
+                    format="%.2f", key="pouch_length",
                 )
             with col_w:
                 pouch_width = st.number_input(
                     "Cathode/anode width (cm)",
-                    min_value=1.0, max_value=50.0, value=5.0, step=0.1,
-                    format="%.2f",
+                    min_value=1.0, max_value=50.0, step=0.1,
+                    format="%.2f", key="pouch_width",
                 )
             st.caption(
                 f"Separator / foils / pouch: "
                 f"{float(pouch_length) + 0.2:.2f} × "
                 f"{float(pouch_width) + 0.2:.2f} cm"
             )
+            st.session_state.setdefault("bipolar", False)
             bipolar = st.checkbox(
                 "Bipolar stacking",
-                value=False,
+                key="bipolar",
                 help=(
                     "Replaces the per-cell Cu (6 µm) + Al (10 µm) foil "
                     "pair with a single bipolar foil per inter-cell "
@@ -559,6 +663,62 @@ def main() -> None:
         config=config,
     )
 
+    # Build the heatmap figure once, then both display it and offer it
+    # for PDF download below. (Doing this before the top-button row
+    # means the PDF bytes are ready when the download_button renders.)
+    heatmap_fig = _build_heatmap_figure(
+        thickness_um, sulfur_pct, loading, config,
+    )
+
+    # ---------- Top action row: save / load config + download PDF ----------
+    btn_save, btn_load, btn_pdf = st.columns(3)
+    with btn_save:
+        st.download_button(
+            label="💾 Save config (YAML)",
+            data=config.to_yaml().encode("utf-8"),
+            file_name="asslsb_cell_config.yaml",
+            mime="text/yaml",
+            use_container_width=True,
+            help="Download the current sidebar configuration as a "
+            "YAML file. Reload it later via 'Load config (YAML)' to "
+            "restore every sidebar setting exactly.",
+        )
+    with btn_load:
+        with st.popover("📥 Load config (YAML)", use_container_width=True):
+            uploaded = st.file_uploader(
+                "Choose a YAML file (saved earlier from this app)",
+                type=["yaml", "yml"],
+                key="config_uploader",
+                label_visibility="visible",
+            )
+            if uploaded is not None:
+                # Detect a *new* upload via content hash so re-running
+                # the script doesn't re-apply the same file repeatedly.
+                content = uploaded.getvalue()
+                content_hash = hash(content)
+                if st.session_state.get("_last_loaded_hash") != content_hash:
+                    try:
+                        new_cfg = CellConfig.from_yaml(content.decode("utf-8"))
+                        _apply_loaded_config(new_cfg)
+                        st.session_state["_last_loaded_hash"] = content_hash
+                        st.success(f"Loaded {uploaded.name}")
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(f"Could not parse YAML: {exc}")
+    with btn_pdf:
+        _pdf_buf = io.BytesIO()
+        heatmap_fig.savefig(_pdf_buf, format="pdf",
+                            dpi=200, bbox_inches="tight")
+        st.download_button(
+            label="📄 Download heatmap (PDF)",
+            data=_pdf_buf.getvalue(),
+            file_name="asslsb_heatmap.pdf",
+            mime="application/pdf",
+            use_container_width=True,
+            help="Vector PDF of the current heatmap. Open in any "
+            "vector-graphics editor for paper-figure tweaks.",
+        )
+
     col_metric, col_plot = st.columns([1, 3])
 
     with col_metric:
@@ -598,54 +758,9 @@ def main() -> None:
         )
 
     with col_plot:
-        fix_var = st.session_state.fix_var
-        if fix_var == "thickness":
-            X1, X2, Z = _compute_grid(thickness_um, config)
-            xlabel = "Total cathode loading (mg/cm²)"
-            ylabel = "Sulfur weight ratio (%)"
-            star_x, star_y = loading, sulfur_pct
-            x_minor, y_minor = 5.0, 5.0
-            fixed_label = f"Electrolyte thickness = {thickness_um:.1f} μm"
-        elif fix_var == "sulfur":
-            X1, X2, Z = _compute_grid_thickness_loading(sulfur_pct / 100.0, config)
-            xlabel = "SSE separator thickness (μm)"
-            ylabel = "Total cathode loading (mg/cm²)"
-            star_x, star_y = thickness_um, loading
-            x_minor, y_minor = 25.0, 5.0
-            fixed_label = f"Sulfur weight ratio = {sulfur_pct:.1f} %"
-        else:  # "loading"
-            X1, X2, Z = _compute_grid_thickness_sulfur(loading, config)
-            xlabel = "SSE separator thickness (μm)"
-            ylabel = "Sulfur weight ratio (%)"
-            star_x, star_y = thickness_um, sulfur_pct
-            x_minor, y_minor = 25.0, 5.0
-            fixed_label = f"Total cathode loading = {loading:.1f} mg/cm²"
-
-        fig, ax = plt.subplots(figsize=(7.5, 6.0))
-        plot_heatmap(
-            Z, X1, X2, config, ax=ax,
-            levels=APP_CONTOUR_LEVELS,
-            level_colors=APP_CONTOUR_COLORS,
-            label_positions=None,  # auto-place labels for the 10-line gradient
-            annotation=(
-                f"{fixed_label}\n"
-                f"Sulfur utilization = {config.sulfur_utilization * 100:.0f}%"
-            ),
-            label_fontsize=15,
-            tick_fontsize=13,
-            clabel_fontsize=11,
-            annotation_fontsize=14,
-        )
-        # Override the legacy hardcoded labels and minor-tick spacing for
-        # the alternate-axes views.
-        ax.set_xlabel(xlabel, fontsize=15, labelpad=4)
-        ax.set_ylabel(ylabel, fontsize=15, labelpad=7)
-        ax.xaxis.set_minor_locator(MultipleLocator(x_minor))
-        ax.yaxis.set_minor_locator(MultipleLocator(y_minor))
-        ax.plot(star_x, star_y, marker="*", color="#22c55e",
-                markersize=20, markeredgecolor="white", markeredgewidth=1.4,
-                linestyle="None")
-        st.pyplot(fig, clear_figure=True)
+        # heatmap_fig was built earlier in main() so the PDF download
+        # button can also reach it. Just display it here.
+        st.pyplot(heatmap_fig, clear_figure=True)
 
     st.write("---")
     st.subheader("Additional outputs")

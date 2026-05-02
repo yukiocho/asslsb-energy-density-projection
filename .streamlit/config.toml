@@ -1,0 +1,19 @@
+# Streamlit runtime config used by both local `streamlit run` and the
+# Streamlit Community Cloud deployment. Settings here are visible to
+# everyone with repo access; do NOT put secrets here.
+
+[server]
+# Streamlit Cloud sets its own headless mode, but having this on
+# locally avoids the browser auto-launch when running on a remote box
+# (e.g. SSH'd into a workstation).
+headless = true
+
+[browser]
+# Don't phone home with usage stats — we don't need them.
+gatherUsageStats = false
+
+[theme]
+# Light theme to match scientific paper aesthetics. Override in your
+# personal `~/.streamlit/config.toml` if you prefer dark.
+base = "light"
+primaryColor = "#22c55e"
