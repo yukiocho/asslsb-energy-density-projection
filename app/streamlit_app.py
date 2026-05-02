@@ -25,6 +25,8 @@ density and therefore separator mass) but not Wh/L (SE volume is geometric).
 """
 from __future__ import annotations
 
+import dataclasses
+
 import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.cm as cm
@@ -38,8 +40,19 @@ from asslsb_energy import (
     ELECTROLYTE_LIBRARY,
     compute_cell_metrics,
     compute_energy_density,
+    compute_mass_breakdown,
+    compute_volume_breakdown,
 )
-from asslsb_energy.plot import plot_heatmap
+from asslsb_energy.plot import (
+    DEFAULT_SENSITIVITY_PARAMS,
+    DEFAULT_SENSITIVITY_RANGES,
+    plot_comparison,
+    plot_heatmap,
+    plot_mass_breakdown,
+    plot_pareto,
+    plot_sensitivity,
+    plot_volume_breakdown,
+)
 
 
 GRID_RES = 250  # 250x250 = ~10x faster than the legacy 500x500 and visually identical
@@ -230,7 +243,7 @@ def _defaults_from_sulfur(s: float) -> tuple[float, float, float]:
 def _ensure_composition_state() -> None:
     if "w_carbon" in st.session_state:
         return
-    s = st.session_state.get("sulfur_pct", 45.0) / 100.0
+    s = st.session_state.get("sulfur_pct", 33.3) / 100.0
     c, b, e = _defaults_from_sulfur(s)
     st.session_state.w_carbon = c
     st.session_state.w_cathode_binder = b
@@ -335,7 +348,7 @@ def main() -> None:
         )
         sulfur_pct = _linked_value(
             "Sulfur weight ratio (%)",
-            min_value=15.0, max_value=80.0, default=45.0, step=0.1,
+            min_value=15.0, max_value=80.0, default=33.3, step=0.1,
             key="sulfur_pct", on_change=_on_sulfur_change, fmt="%.2f",
         )
 
@@ -633,6 +646,243 @@ def main() -> None:
                 markersize=20, markeredgecolor="white", markeredgewidth=1.4,
                 linestyle="None")
         st.pyplot(fig, clear_figure=True)
+
+    st.write("---")
+    st.subheader("Additional outputs")
+    st.caption(
+        "All four panels reflect the current operating point and "
+        "Detail-setting selections in the sidebar."
+    )
+
+    tab_mass, tab_vol, tab_sens, tab_pareto, tab_compare = st.tabs(
+        ["Mass breakdown", "Volume breakdown",
+         "Sensitivity", "Pareto sweep", "Comparison"]
+    )
+
+    op_tuple = (thickness_um, sulfur_pct / 100.0, loading)
+
+    with tab_mass:
+        mb = compute_mass_breakdown(*op_tuple, config)
+        fig_m, ax_m = plt.subplots(figsize=(7.5, 0.6 + 0.55 * 7))
+        plot_mass_breakdown(mb, ax=ax_m,
+                            title=f"Cell mass breakdown — total {mb.total:.1f} g")
+        st.pyplot(fig_m, clear_figure=True)
+        st.caption(
+            "Total cell mass = Σ components. Bars sorted by mass; the "
+            "components that don't apply to this configuration "
+            "(e.g. Cu/Al when bipolar is on) are dropped."
+        )
+
+    with tab_vol:
+        vb = compute_volume_breakdown(*op_tuple, config)
+        fig_v, ax_v = plt.subplots(figsize=(7.5, 0.6 + 0.55 * 7))
+        plot_volume_breakdown(vb, ax=ax_v,
+                              title=f"Cell volume breakdown — total {vb.total:.1f} cm³")
+        st.pyplot(fig_v, clear_figure=True)
+        st.caption(
+            "Cathode entry is the *occupied* (post-porosity) volume. "
+            "Volumetric Wh/L = energy ÷ this total."
+        )
+
+    with tab_sens:
+        # Shared sweep controls — same n_points and include_op apply
+        # to both gravimetric and volumetric sub-tabs below.
+        ctrl_a, ctrl_b = st.columns([1, 1])
+        with ctrl_a:
+            n_points = st.slider(
+                "Sweep resolution (points per parameter)",
+                min_value=5, max_value=21, value=11, step=2,
+                help="How many incremental values to sample between each "
+                "parameter's realistic low and high bound. Marker "
+                "spacing within a row exposes how non-linear the "
+                "response is — uneven spacing = non-linear.",
+            )
+        with ctrl_b:
+            include_op = st.checkbox(
+                "Include operating-point variables",
+                value=True,
+                help="Sweep thickness / sulfur / loading along with the "
+                "CellConfig fields. Untick to focus on cell-level knobs.",
+            )
+
+        params = list(DEFAULT_SENSITIVITY_PARAMS)
+        if not include_op:
+            params = [
+                p for p in params
+                if p not in ("thickness_um", "w_sulfur", "cathode_loading_mg_cm2")
+            ]
+
+        sub_grav, sub_vol = st.tabs(
+            ["Gravimetric (Wh/kg)", "Volumetric (Wh/L)"]
+        )
+
+        with sub_grav:
+            col_g_left, col_g_right = st.columns([3, 1])
+            with col_g_right:
+                st.markdown("**X-axis range (Δ Wh/kg)**")
+                col_lo, col_hi = st.columns(2)
+                with col_lo:
+                    xlim_grav_lo = st.number_input(
+                        "Min", value=-400.0, step=10.0, format="%.1f",
+                        key="sens_xlim_grav_lo",
+                        help="Lower bound of the visible Δ Wh/kg band.",
+                    )
+                with col_hi:
+                    xlim_grav_hi = st.number_input(
+                        "Max", value=400.0, step=10.0, format="%.1f",
+                        key="sens_xlim_grav_hi",
+                        help="Upper bound of the visible Δ Wh/kg band.",
+                    )
+                # Auto-swap if the user types min > max.
+                xlim_grav = (
+                    (xlim_grav_lo, xlim_grav_hi)
+                    if xlim_grav_lo <= xlim_grav_hi
+                    else (xlim_grav_hi, xlim_grav_lo)
+                )
+            with col_g_left:
+                fig_g = plot_sensitivity(
+                    config, op_tuple, parameters=params,
+                    n_points=n_points,
+                    metric="gravimetric_wh_kg",
+                    xlim=xlim_grav,
+                )
+                st.pyplot(fig_g, clear_figure=True)
+            st.caption(
+                "Cathode porosity sits at Δ = 0 here — it has no effect "
+                "on Wh/kg because cell mass is independent of porosity. "
+                "It's kept on the plot so you can see the knob is inert "
+                "rather than wonder where it went."
+            )
+
+        with sub_vol:
+            col_v_left, col_v_right = st.columns([3, 1])
+            with col_v_right:
+                st.markdown("**X-axis range (Δ Wh/L)**")
+                col_lo, col_hi = st.columns(2)
+                with col_lo:
+                    xlim_vol_lo = st.number_input(
+                        "Min", value=-400.0, step=10.0, format="%.1f",
+                        key="sens_xlim_vol_lo",
+                        help="Lower bound of the visible Δ Wh/L band.",
+                    )
+                with col_hi:
+                    xlim_vol_hi = st.number_input(
+                        "Max", value=400.0, step=10.0, format="%.1f",
+                        key="sens_xlim_vol_hi",
+                        help="Upper bound of the visible Δ Wh/L band.",
+                    )
+                xlim_vol = (
+                    (xlim_vol_lo, xlim_vol_hi)
+                    if xlim_vol_lo <= xlim_vol_hi
+                    else (xlim_vol_hi, xlim_vol_lo)
+                )
+            with col_v_left:
+                fig_v = plot_sensitivity(
+                    config, op_tuple, parameters=params,
+                    n_points=n_points,
+                    metric="volumetric_wh_l",
+                    xlim=xlim_vol,
+                )
+                st.pyplot(fig_v, clear_figure=True)
+            st.caption(
+                "Cathode porosity is real here — it directly affects "
+                "occupied composite-cathode volume, hence Wh/L."
+            )
+
+        st.caption(
+            "Each row sweeps one parameter across its realistic range "
+            "(see ``DEFAULT_SENSITIVITY_RANGES`` in plot.py). Marker "
+            "color = parameter value (blue = low, red = high). Marker "
+            "x-position = Δ metric from baseline. Within a row, "
+            "uneven marker spacing means the parameter's effect is "
+            "non-linear (saturates or accelerates in part of the "
+            "range). **Bar lengths are not directly comparable across "
+            "parameters** — each knob moves through a different "
+            "absolute range."
+        )
+
+    # Pareto sweep options. Keys are CellConfig field / operating-point
+    # names; values are (lo, hi, default_n_points). Ranges hand-tuned to
+    # span the realistic UI range so the curve traces an interesting arc.
+    PARETO_SWEEPS: dict[str, tuple[float, float, int]] = {
+        "thickness_um":           (5.0,   500.0, 12),
+        "cathode_loading_mg_cm2": (1.0,    50.0, 12),
+        "w_sulfur":               (0.15,   0.80, 12),
+        "voltage_v":              (1.2,    2.5, 10),
+        "n_cathode_layers":       (1,      50,  10),
+        "cathode_porosity":       (0.0,    0.30, 10),
+        "anode_np_ratio":         (1.0,    3.0, 10),
+    }
+
+    # Map internal name -> display label (re-using the sensitivity-plot
+    # display names so the user sees the same wording everywhere).
+    PARETO_DISPLAY: dict[str, str] = {
+        k: DEFAULT_SENSITIVITY_RANGES.get(k, (0, 0, k))[2] for k in PARETO_SWEEPS
+    }
+
+    with tab_pareto:
+        col_left, col_right = st.columns([3, 1])
+        with col_right:
+            display_keys = list(PARETO_SWEEPS.keys())
+            sweep_param = st.selectbox(
+                "Sweep parameter",
+                options=display_keys,
+                index=0,
+                format_func=lambda k: PARETO_DISPLAY[k],
+            )
+            lo_default, hi_default, n_default = PARETO_SWEEPS[sweep_param]
+            n_points = st.slider(
+                "Number of points",
+                min_value=4, max_value=20, value=int(n_default),
+            )
+        lo_arr = np.linspace(lo_default, hi_default, n_points)
+        with col_left:
+            fig_p = plot_pareto(
+                config, op_tuple, sweep_param, values=lo_arr,
+                label=f"{PARETO_DISPLAY[sweep_param]}: "
+                f"{lo_default:g} → {hi_default:g}",
+            )
+            st.pyplot(fig_p, clear_figure=True)
+        st.caption(
+            "**Reading the curve.** A *straight* line means the swept "
+            "parameter scales gravimetric and volumetric Wh "
+            "proportionally — push the knob, both improve (or both "
+            "degrade) at a fixed ratio. A *bent* / curved line means "
+            "the trade-off changes along the sweep — typically because "
+            "different terms (active mass vs SE mass vs anode mass) "
+            "saturate at different points. A *plateau* at one end means "
+            "the parameter has run out of room (e.g. SE mass already "
+            "negligible vs cathode at small thickness)."
+        )
+
+    with tab_compare:
+        st.caption(
+            "Each scenario is plotted at *its own* operating point so "
+            "you can see real trade-offs (e.g. you save SE mass by "
+            "going thinner, but only at the cost of less cathode). "
+            "Pick the bar that lands highest on Wh/kg **and** Wh/L for "
+            "the cell design that's actually winning."
+        )
+
+        t, w, l = op_tuple
+        # Active-material swap (S -> Li2S) is paired with the canonical
+        # "anodeless" anode design (Li2S supplies all the Li).
+        cfg_li2s_anodeless = dataclasses.replace(
+            config, cathode_active="Li2S", anode_type="anodeless",
+        )
+        # Trade-off scenarios. Each label is single-line ASCII to render
+        # cleanly in any matplotlib font; values shown are deltas from
+        # the current op so the *trade* is what the label captures.
+        comparisons: list[tuple[str, CellConfig, tuple[float, float, float]]] = [
+            ("Current S baseline",       config,              op_tuple),
+            ("Li2S + anodeless",         cfg_li2s_anodeless,  op_tuple),
+            ("-50% SE / -25% loading",   config, (t * 0.5, w,                    l * 0.75)),
+            ("+50% SE / +50% loading",   config, (t * 1.5, w,                    l * 1.5)),
+            ("+30% sulfur / -20% load",  config, (t,       min(w * 1.3, 0.80),   l * 0.8)),
+            ("+20% SE / +50% loading",   config, (t * 1.2, w,                    l * 1.5)),
+        ]
+        fig_c = plot_comparison(comparisons)
+        st.pyplot(fig_c, clear_figure=True)
 
 
 if __name__ == "__main__":
