@@ -1,11 +1,13 @@
 """Pure-function energy-density model. No matplotlib, no module-level state."""
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
 
+from . import constants as C
 from .composition import CathodeComposition
 from .config import CellConfig
 
@@ -26,6 +28,78 @@ class CellMetrics:
     total_volume_cm3: Any
     pack_gravimetric_wh_kg: Any
     pack_volumetric_wh_l: Any
+
+
+# Component labels used by both breakdowns and downstream plots. Order
+# is the canonical "stack order" the legacy figure used.
+COMPONENT_LABELS: tuple[str, ...] = (
+    "cathode",
+    "anode",
+    "se_separator",
+    "cu",
+    "al",
+    "bipolar",
+    "pouch",
+)
+
+
+@dataclass(frozen=True)
+class MassBreakdown:
+    """Per-component cell mass (g). Sum equals ``CellMetrics.total_mass_g``.
+
+    Components that don't apply to a config sit at 0.0 (e.g. ``cu``/``al``
+    are zero in a bipolar stack; ``bipolar`` is zero in a non-bipolar one;
+    ``anode`` is zero for ``anode_type="anodeless"``).
+    """
+
+    cathode: float
+    anode: float
+    se_separator: float
+    cu: float
+    al: float
+    bipolar: float
+    pouch: float
+
+    @property
+    def total(self) -> float:
+        return (
+            self.cathode + self.anode + self.se_separator
+            + self.cu + self.al + self.bipolar + self.pouch
+        )
+
+    def as_dict(self, *, drop_zero: bool = False) -> dict[str, float]:
+        d = {f.name: getattr(self, f.name) for f in dataclasses.fields(self)}
+        if drop_zero:
+            d = {k: v for k, v in d.items() if v > 0.0}
+        return d
+
+
+@dataclass(frozen=True)
+class VolumeBreakdown:
+    """Per-component cell volume (cm³). Sum equals
+    ``CellMetrics.total_volume_cm3``. The cathode entry includes porosity
+    (i.e. is the *occupied* composite volume, not the solid-only volume)."""
+
+    cathode: float
+    anode: float
+    se_separator: float
+    cu: float
+    al: float
+    bipolar: float
+    pouch: float
+
+    @property
+    def total(self) -> float:
+        return (
+            self.cathode + self.anode + self.se_separator
+            + self.cu + self.al + self.bipolar + self.pouch
+        )
+
+    def as_dict(self, *, drop_zero: bool = False) -> dict[str, float]:
+        d = {f.name: getattr(self, f.name) for f in dataclasses.fields(self)}
+        if drop_zero:
+            d = {k: v for k, v in d.items() if v > 0.0}
+        return d
 
 
 def _validate_inputs(
@@ -84,6 +158,177 @@ def _resolve_composition(
     return composition, full
 
 
+def _active_density_g_cm3(cfg: CellConfig) -> float:
+    """Per-active-material density used in the cathode-composite volume."""
+    if cfg.cathode_active == "Li2S":
+        return C.DEFAULT_LI2S_DENSITY_G_CM3
+    if cfg.cathode_active == "FeS2":
+        return C.DEFAULT_FES2_DENSITY_G_CM3
+    return C.DEFAULT_SULFUR_DENSITY_G_CM3
+
+
+def _component_masses_g(
+    thickness_um: float | np.ndarray,
+    w_sulfur: float | np.ndarray,
+    cathode_loading_mg_cm2: float | np.ndarray,
+    cfg: CellConfig,
+) -> dict[str, Any]:
+    """Single source of truth for the cell mass bookkeeping.
+
+    Each value is the same scalar/array the legacy formulas produced;
+    callers that need a total just sum the dict's values. Broadcasts
+    naturally when any of the three runtime inputs is an ``np.ndarray``.
+    """
+    pouch_area = cfg.pouch_area_cm2
+    foil_area = cfg.foil_area_cm2
+    sulfur_cap = cfg.effective_active_specific_capacity_mah_g
+
+    cathode = (
+        cathode_loading_mg_cm2 * pouch_area / 1000.0 * cfg.n_cathode_layers
+    )
+
+    li_mass_per_stack = (
+        (cathode_loading_mg_cm2 * pouch_area / 1000.0)
+        * w_sulfur
+        * sulfur_cap
+        / cfg.lithium_specific_capacity_mah_g
+        * cfg.anode_np_ratio
+        * cfg.n_anode_layers
+    )
+    if cfg.anode_type == "li_metal":
+        anode = li_mass_per_stack
+    elif cfg.anode_type == "anodeless":
+        anode = li_mass_per_stack * 0.0
+    elif cfg.anode_type == "li_in_alloy":
+        anode = li_mass_per_stack * (1.0 + cfg.indium_to_lithium_mass_ratio)
+    else:
+        raise ValueError(f"unknown anode_type {cfg.anode_type!r}")
+
+    se_volume_cm3 = (
+        cfg.electrolyte_length_cm
+        * cfg.electrolyte_width_cm
+        * (thickness_um / 10000.0)
+    )
+    se_separator = (
+        cfg.effective_se_separator_density_g_cm3 * se_volume_cm3 * cfg.n_se_layers
+    )
+
+    if cfg.bipolar:
+        cu = 0.0
+        al = 0.0
+        bipolar = (
+            cfg.bipolar_density_g_cm3 * foil_area * cfg.bipolar_thickness_cm
+            * (cfg.n_cathode_layers + 1)
+        )
+    else:
+        cu = (
+            cfg.cu_density_g_cm3 * foil_area * cfg.cu_thickness_cm
+            * cfg.n_anode_layers / 2
+        )
+        al = (
+            cfg.al_density_g_cm3 * foil_area * cfg.al_thickness_cm
+            * (cfg.n_cathode_layers / 2 + 1)
+        )
+        bipolar = 0.0
+    pouch = (
+        cfg.pouch_density_g_cm3 * foil_area * cfg.pouch_thickness_cm
+        * cfg.n_package_layers
+    )
+
+    return {
+        "cathode": cathode,
+        "anode": anode,
+        "se_separator": se_separator,
+        "cu": cu,
+        "al": al,
+        "bipolar": bipolar,
+        "pouch": pouch,
+    }
+
+
+def _component_volumes_cm3(
+    thickness_um: float,
+    full_comp: CathodeComposition | None,
+    masses: dict[str, float],
+    cfg: CellConfig,
+) -> dict[str, float]:
+    """Per-component cell volume (cm³). Scalar-only — volumes are only
+    well-defined for a fixed operating point, not a sweep, because the
+    cathode-composite density depends on the full mass-fraction breakdown.
+    """
+    foil_area = cfg.foil_area_cm2
+    active_density = _active_density_g_cm3(cfg)
+
+    if full_comp is None:
+        # Bare-float caller without the full composition: fall back to the
+        # active-only density. This slightly under-counts cathode volume.
+        composite_solid_density = active_density
+    else:
+        composite_solid_density = full_comp.composite_solid_density_g_cm3(
+            cfg.effective_catholyte_density_g_cm3,
+            active_density_g_cm3=active_density,
+        )
+    cathode_solid = masses["cathode"] / composite_solid_density
+    cathode = cathode_solid / (1.0 - cfg.cathode_porosity)
+
+    if cfg.anode_type == "li_metal":
+        anode_density = cfg.li_metal_density_g_cm3
+    elif cfg.anode_type == "li_in_alloy":
+        anode_density = cfg.li_in_alloy_density_g_cm3
+    else:  # anodeless: mass is 0, density unused
+        anode_density = cfg.li_metal_density_g_cm3
+    if cfg.anode_type == "anodeless":
+        anode = masses["anode"] * 0.0
+    else:
+        anode = masses["anode"] / anode_density
+
+    se_separator = (
+        cfg.electrolyte_length_cm
+        * cfg.electrolyte_width_cm
+        * (thickness_um / 10000.0)
+        * cfg.n_se_layers
+    )
+
+    if cfg.bipolar:
+        cu = 0.0
+        al = 0.0
+        bipolar = (
+            foil_area * cfg.bipolar_thickness_cm
+            * (cfg.n_cathode_layers + 1)
+        )
+    else:
+        cu = foil_area * cfg.cu_thickness_cm * cfg.n_anode_layers / 2
+        al = foil_area * cfg.al_thickness_cm * (cfg.n_cathode_layers / 2 + 1)
+        bipolar = 0.0
+    pouch = foil_area * cfg.pouch_thickness_cm * cfg.n_package_layers
+
+    return {
+        "cathode": cathode,
+        "anode": anode,
+        "se_separator": se_separator,
+        "cu": cu,
+        "al": al,
+        "bipolar": bipolar,
+        "pouch": pouch,
+    }
+
+
+def _energy_wh(
+    w_sulfur: float | np.ndarray,
+    cathode_loading_mg_cm2: float | np.ndarray,
+    cfg: CellConfig,
+) -> Any:
+    sulfur_cap = cfg.effective_active_specific_capacity_mah_g
+    return (
+        cfg.voltage_v
+        * (sulfur_cap / 1000.0)
+        * (cathode_loading_mg_cm2 / 1000.0)
+        * w_sulfur
+        * cfg.pouch_area_cm2
+        * cfg.n_cathode_layers
+    )
+
+
 def compute_energy_density(
     thickness_um: float | np.ndarray,
     composition: CathodeComposition | float | np.ndarray,
@@ -128,87 +373,9 @@ def compute_energy_density(
     else:
         w_sulfur = composition
 
-    cfg = config
-
-    pouch_area = cfg.pouch_area_cm2
-    foil_area = cfg.foil_area_cm2
-    # Active-material capacity × utilization. Dispatches on cfg.cathode_active
-    # (S: 1675 mAh/g, Li2S: 1167 mAh/g). The legacy default "S" reproduces the
-    # historical sulfur_cap value exactly.
-    sulfur_cap = cfg.effective_active_specific_capacity_mah_g
-
-    # --- Energy (Wh) ---
-    energy_wh = (
-        cfg.voltage_v
-        * (sulfur_cap / 1000.0)               # Ah/g
-        * (cathode_loading_mg_cm2 / 1000.0)   # g/cm^2
-        * w_sulfur                            # sulfur fraction
-        * pouch_area                          # cm^2
-        * cfg.n_cathode_layers
-    )
-
-    # --- Component masses (g) ---
-    cathode_mass = cathode_loading_mg_cm2 * pouch_area / 1000.0 * cfg.n_cathode_layers
-
-    # Capacity-matched lithium mass per cell, before architecture adjustment.
-    li_mass_per_stack = (
-        (cathode_loading_mg_cm2 * pouch_area / 1000.0)
-        * w_sulfur
-        * sulfur_cap
-        / cfg.lithium_specific_capacity_mah_g
-        * cfg.anode_np_ratio
-        * cfg.n_anode_layers
-    )
-    if cfg.anode_type == "li_metal":
-        anode_mass = li_mass_per_stack
-    elif cfg.anode_type == "anodeless":
-        # No pre-deposited Li; the only anode-side mass is the Cu foil
-        # (already accounted for as `cu_mass` below).
-        anode_mass = li_mass_per_stack * 0.0  # preserves array shape if any input is an ndarray
-    elif cfg.anode_type == "li_in_alloy":
-        # 1:1 atomic LiIn alloy: each gram of capacity-matched Li carries
-        # M(In)/M(Li) ≈ 16.5 g of indium along with it.
-        anode_mass = li_mass_per_stack * (1.0 + cfg.indium_to_lithium_mass_ratio)
-    else:
-        raise ValueError(f"unknown anode_type {cfg.anode_type!r}")
-
-    se_volume_cm3 = (
-        cfg.electrolyte_length_cm
-        * cfg.electrolyte_width_cm
-        * (thickness_um / 10000.0)  # um -> cm
-    )
-    # Composite (SE + electrolyte-side binder) density. Reduces to bare
-    # SE density when electrolyte_binder_mass_ratio == 0 (legacy default).
-    se_mass = cfg.effective_se_separator_density_g_cm3 * se_volume_cm3 * cfg.n_se_layers
-
-    if cfg.bipolar:
-        # One bipolar plate per inter-cell interface, plus 2 end caps:
-        # n_cathode_layers + 1 plates total. Replaces the Cu/Al pair.
-        cu_mass = 0.0
-        al_mass = 0.0
-        bipolar_mass = (
-            cfg.bipolar_density_g_cm3 * foil_area * cfg.bipolar_thickness_cm
-            * (cfg.n_cathode_layers + 1)
-        )
-    else:
-        cu_mass = (
-            cfg.cu_density_g_cm3 * foil_area * cfg.cu_thickness_cm * cfg.n_anode_layers / 2
-        )
-        al_mass = (
-            cfg.al_density_g_cm3 * foil_area * cfg.al_thickness_cm
-            * (cfg.n_cathode_layers / 2 + 1)
-        )
-        bipolar_mass = 0.0
-    pouch_mass = (
-        cfg.pouch_density_g_cm3 * foil_area * cfg.pouch_thickness_cm
-        * cfg.n_package_layers
-    )
-
-    total_mass_g = (
-        cathode_mass + anode_mass + se_mass
-        + cu_mass + al_mass + bipolar_mass + pouch_mass
-    )
-
+    masses = _component_masses_g(thickness_um, w_sulfur, cathode_loading_mg_cm2, config)
+    total_mass_g = sum(masses.values())
+    energy_wh = _energy_wh(w_sulfur, cathode_loading_mg_cm2, config)
     return energy_wh / total_mass_g * 1000.0  # Wh/kg
 
 
@@ -223,126 +390,22 @@ def compute_cell_metrics(
     The gravimetric value is bit-identical to ``compute_energy_density`` —
     this function just additionally computes total cell volume by summing
     component volumes (cathode/SE/anode/foils/pouch), accounting for
-    cathode porosity. Active-material density defaults to S (2.07 g/cm³)
-    or Li2S (1.66) based on ``config.cathode_active``.
+    cathode porosity. Active-material density defaults to S (2.07 g/cm³),
+    Li2S (1.66) or FeS2 (5.0) based on ``config.cathode_active``.
     """
     _validate_inputs(thickness_um, composition, cathode_loading_mg_cm2)
     cfg = config
     w_sulfur, full_comp = _resolve_composition(composition)
 
-    pouch_area = cfg.pouch_area_cm2
-    foil_area = cfg.foil_area_cm2
-    sulfur_cap = cfg.effective_active_specific_capacity_mah_g
+    energy_wh = _energy_wh(w_sulfur, cathode_loading_mg_cm2, cfg)
+    masses = _component_masses_g(thickness_um, w_sulfur, cathode_loading_mg_cm2, cfg)
+    total_mass_g = sum(masses.values())
 
-    energy_wh = (
-        cfg.voltage_v
-        * (sulfur_cap / 1000.0)
-        * (cathode_loading_mg_cm2 / 1000.0)
-        * w_sulfur
-        * pouch_area
-        * cfg.n_cathode_layers
-    )
-
-    # --- Masses (g): same arithmetic as compute_energy_density ---
-    cathode_mass = cathode_loading_mg_cm2 * pouch_area / 1000.0 * cfg.n_cathode_layers
-    li_mass_per_stack = (
-        (cathode_loading_mg_cm2 * pouch_area / 1000.0)
-        * w_sulfur
-        * sulfur_cap
-        / cfg.lithium_specific_capacity_mah_g
-        * cfg.anode_np_ratio
-        * cfg.n_anode_layers
-    )
-    if cfg.anode_type == "li_metal":
-        anode_mass = li_mass_per_stack
-        anode_density = cfg.li_metal_density_g_cm3
-    elif cfg.anode_type == "anodeless":
-        anode_mass = li_mass_per_stack * 0.0
-        anode_density = cfg.li_metal_density_g_cm3  # unused (mass is 0)
-    elif cfg.anode_type == "li_in_alloy":
-        anode_mass = li_mass_per_stack * (1.0 + cfg.indium_to_lithium_mass_ratio)
-        anode_density = cfg.li_in_alloy_density_g_cm3
-    else:
-        raise ValueError(f"unknown anode_type {cfg.anode_type!r}")
-
-    se_volume_cm3 = (
-        cfg.electrolyte_length_cm * cfg.electrolyte_width_cm
-        * (thickness_um / 10000.0)
-    )
-    se_mass = cfg.effective_se_separator_density_g_cm3 * se_volume_cm3 * cfg.n_se_layers
-
-    if cfg.bipolar:
-        cu_mass = 0.0
-        al_mass = 0.0
-        bipolar_mass = (
-            cfg.bipolar_density_g_cm3 * foil_area * cfg.bipolar_thickness_cm
-            * (cfg.n_cathode_layers + 1)
-        )
-        bipolar_volume_cm3 = (
-            foil_area * cfg.bipolar_thickness_cm * (cfg.n_cathode_layers + 1)
-        )
-        cu_volume_cm3 = 0.0
-        al_volume_cm3 = 0.0
-    else:
-        cu_mass = (
-            cfg.cu_density_g_cm3 * foil_area * cfg.cu_thickness_cm * cfg.n_anode_layers / 2
-        )
-        al_mass = (
-            cfg.al_density_g_cm3 * foil_area * cfg.al_thickness_cm
-            * (cfg.n_cathode_layers / 2 + 1)
-        )
-        bipolar_mass = 0.0
-        cu_volume_cm3 = foil_area * cfg.cu_thickness_cm * cfg.n_anode_layers / 2
-        al_volume_cm3 = (
-            foil_area * cfg.al_thickness_cm * (cfg.n_cathode_layers / 2 + 1)
-        )
-        bipolar_volume_cm3 = 0.0
-    pouch_mass = (
-        cfg.pouch_density_g_cm3 * foil_area * cfg.pouch_thickness_cm
-        * cfg.n_package_layers
-    )
-
-    total_mass_g = (
-        cathode_mass + anode_mass + se_mass
-        + cu_mass + al_mass + bipolar_mass + pouch_mass
-    )
-
-    # --- Volumes (cm³) ---
-    # SE separator and pouch volumes are direct from geometry.
-    pouch_volume_cm3 = foil_area * cfg.pouch_thickness_cm * cfg.n_package_layers
-
-    # Active-material density defaults to S, Li2S, or FeS2 per cathode_active.
-    from . import constants as C
-    if cfg.cathode_active == "Li2S":
-        active_density = C.DEFAULT_LI2S_DENSITY_G_CM3
-    elif cfg.cathode_active == "FeS2":
-        active_density = C.DEFAULT_FES2_DENSITY_G_CM3
-    else:  # "S"
-        active_density = C.DEFAULT_SULFUR_DENSITY_G_CM3
-    if full_comp is None:
-        # User passed a bare float that couldn't be coerced to a full
-        # composition (e.g. w_sulfur > 0.85). Fall back to active-only
-        # density, which slightly under-counts the cathode volume.
-        composite_solid_density = active_density
-    else:
-        # Catholyte (SE mixed inside the composite) can be different from
-        # the separator SE — use the catholyte density here.
-        composite_solid_density = full_comp.composite_solid_density_g_cm3(
-            cfg.effective_catholyte_density_g_cm3,
-            active_density_g_cm3=active_density,
-        )
-    cathode_solid_volume = cathode_mass / composite_solid_density
-    cathode_volume_cm3 = cathode_solid_volume / (1.0 - cfg.cathode_porosity)
-
-    if cfg.anode_type == "anodeless":
-        anode_volume_cm3 = anode_mass * 0.0
-    else:
-        anode_volume_cm3 = anode_mass / anode_density
-
-    total_volume_cm3 = (
-        cathode_volume_cm3 + anode_volume_cm3 + se_volume_cm3 * cfg.n_se_layers
-        + cu_volume_cm3 + al_volume_cm3 + bipolar_volume_cm3 + pouch_volume_cm3
-    )
+    # Volume bookkeeping needs the full composition for the cathode-
+    # composite density. For array inputs it broadcasts as long as masses
+    # broadcast — same shapes feed in.
+    volumes = _component_volumes_cm3(thickness_um, full_comp, masses, cfg)
+    total_volume_cm3 = sum(volumes.values())
 
     gravimetric_wh_kg = energy_wh / total_mass_g * 1000.0
     volumetric_wh_l = energy_wh / total_volume_cm3 * 1000.0
@@ -368,3 +431,87 @@ def compute_volumetric_energy_density(
     return compute_cell_metrics(
         thickness_um, composition, cathode_loading_mg_cm2, config
     ).volumetric_wh_l
+
+
+def compute_mass_breakdown(
+    thickness_um: float,
+    composition: CathodeComposition | float,
+    cathode_loading_mg_cm2: float,
+    config: CellConfig,
+) -> MassBreakdown:
+    """Per-component cell mass (g) at a single operating point.
+
+    Scalar-only — for parameter sweeps, call ``compute_cell_metrics``
+    over the grid and read ``total_mass_g`` instead.
+    """
+    _validate_inputs(thickness_um, composition, cathode_loading_mg_cm2)
+    if np.ndim(thickness_um) or np.ndim(cathode_loading_mg_cm2):
+        raise ValueError(
+            "compute_mass_breakdown requires scalar inputs; got arrays"
+        )
+    if isinstance(composition, CathodeComposition):
+        w_sulfur = composition.w_sulfur
+    else:
+        if np.ndim(composition):
+            raise ValueError(
+                "compute_mass_breakdown requires a scalar composition"
+            )
+        w_sulfur = float(composition)
+    masses = _component_masses_g(
+        float(thickness_um), w_sulfur, float(cathode_loading_mg_cm2), config
+    )
+    return MassBreakdown(
+        cathode=float(masses["cathode"]),
+        anode=float(masses["anode"]),
+        se_separator=float(masses["se_separator"]),
+        cu=float(masses["cu"]),
+        al=float(masses["al"]),
+        bipolar=float(masses["bipolar"]),
+        pouch=float(masses["pouch"]),
+    )
+
+
+def compute_volume_breakdown(
+    thickness_um: float,
+    composition: CathodeComposition | float,
+    cathode_loading_mg_cm2: float,
+    config: CellConfig,
+) -> VolumeBreakdown:
+    """Per-component cell volume (cm³) at a single operating point.
+
+    The cathode entry is the *occupied* (post-porosity) volume, not the
+    solid-only volume. Scalar-only.
+    """
+    _validate_inputs(thickness_um, composition, cathode_loading_mg_cm2)
+    if np.ndim(thickness_um) or np.ndim(cathode_loading_mg_cm2):
+        raise ValueError(
+            "compute_volume_breakdown requires scalar inputs; got arrays"
+        )
+    if isinstance(composition, CathodeComposition):
+        w_sulfur = composition.w_sulfur
+        full_comp: CathodeComposition | None = composition
+    else:
+        if np.ndim(composition):
+            raise ValueError(
+                "compute_volume_breakdown requires a scalar composition"
+            )
+        w_sulfur = float(composition)
+        try:
+            full_comp = CathodeComposition.from_sulfur_ratio(w_sulfur)
+        except ValueError:
+            full_comp = None
+    masses = _component_masses_g(
+        float(thickness_um), w_sulfur, float(cathode_loading_mg_cm2), config
+    )
+    volumes = _component_volumes_cm3(
+        float(thickness_um), full_comp, masses, config
+    )
+    return VolumeBreakdown(
+        cathode=float(volumes["cathode"]),
+        anode=float(volumes["anode"]),
+        se_separator=float(volumes["se_separator"]),
+        cu=float(volumes["cu"]),
+        al=float(volumes["al"]),
+        bipolar=float(volumes["bipolar"]),
+        pouch=float(volumes["pouch"]),
+    )

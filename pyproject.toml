@@ -29,6 +29,9 @@ dependencies = [
     # exercised in CI (see Phase 3).
     "matplotlib>=3.7,<3.10",
     "scipy>=1.10",
+    # PyYAML powers CellConfig.to_yaml / from_yaml — the reproducibility
+    # path for sharing / archiving configs (Phase 4).
+    "pyyaml>=6.0",
 ]
 
 [project.optional-dependencies]
