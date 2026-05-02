@@ -12,7 +12,7 @@ import matplotlib.pyplot as plt
 from matplotlib.axes import Axes
 from matplotlib.colors import LinearSegmentedColormap, Normalize
 from matplotlib.figure import Figure
-from matplotlib.ticker import MultipleLocator
+from matplotlib.ticker import AutoMinorLocator, MultipleLocator
 from scipy.interpolate import interp1d
 
 from .composition import CathodeComposition
@@ -192,6 +192,29 @@ _COMPONENT_DISPLAY: dict[str, str] = {
 }
 
 
+def _apply_box_frame(
+    ax: Axes,
+    *,
+    x_minor: bool = True,
+    y_minor: bool = True,
+) -> None:
+    """Apply paper-figure box styling: 4 spines visible, ticks facing
+    inside, optional minor ticks. Matches the heatmap's look so the new
+    Phase-4 panels feel like part of the same figure family.
+    """
+    for spine in ax.spines.values():
+        spine.set_visible(True)
+        spine.set_linewidth(0.7)
+    ax.tick_params(
+        which="both", direction="in", width=0.7,
+        top=True, right=True, bottom=True, left=True,
+    )
+    if x_minor:
+        ax.xaxis.set_minor_locator(AutoMinorLocator())
+    if y_minor:
+        ax.yaxis.set_minor_locator(AutoMinorLocator())
+
+
 def _plot_breakdown_bar(
     parts: dict[str, float],
     *,
@@ -224,8 +247,9 @@ def _plot_breakdown_bar(
     ax.set_xlabel(unit)
     if title is not None:
         ax.set_title(title)
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
+    # Box frame: minor ticks make sense on the numeric x-axis only;
+    # categorical y-axis would just produce noise.
+    _apply_box_frame(ax, x_minor=True, y_minor=False)
     pad = max(values) * 0.01 if values else 0.0
     for bar, v in zip(bars, values):
         ax.text(
@@ -277,52 +301,166 @@ def plot_volume_breakdown(
     )
 
 
-# Default parameter list for the tornado plot. Picked to span the
-# operating point + the most consequential CellConfig knobs. Operating-
-# point names match the function-arg names of ``compute_energy_density``.
-DEFAULT_SENSITIVITY_PARAMS: tuple[str, ...] = (
-    "thickness_um",
-    "w_sulfur",
-    "cathode_loading_mg_cm2",
-    "voltage_v",
-    "sulfur_utilization",
-    "anode_np_ratio",
-    "n_cathode_layers",
-    "electrolyte_density_g_cm3",
-    "cu_thickness_cm",
-    "al_thickness_cm",
-    "pouch_thickness_cm",
-)
+# Realistic per-parameter sensitivity ranges. Each entry is
+# ``(low_value, high_value, display_label)`` — the bars in the tornado
+# plot show Wh/kg with the parameter set to the low / high value
+# (absolute, not multiplicative). Replaces the old ±X% perturbation
+# default, which was misleading for parameters with hard physical
+# bounds (sulfur_utilization ≤ 1.0) or low integer counts (n_layers).
+DEFAULT_SENSITIVITY_RANGES: dict[str, tuple[float, float, str]] = {
+    "thickness_um":              (10.0,    100.0,  "Electrolyte thickness (μm)"),
+    "w_sulfur":                  (0.20,    0.70,   "Sulfur weight ratio"),
+    "cathode_loading_mg_cm2":    (10.0,    40.0,   "Cathode loading (mg/cm²)"),
+    "voltage_v":                 (1.5,     2.0,    "Average voltage (V)"),
+    "sulfur_utilization":        (0.70,    1.00,   "Active utilization"),
+    "anode_np_ratio":            (1.0,     2.5,    "N/P ratio"),
+    "n_cathode_layers":          (1,       50,     "Cathode layer count"),
+    # `separator_density` and `catholyte_density` are *virtual* sweep
+    # parameters: they don't correspond directly to CellConfig fields.
+    # `_evaluate_at` recognizes them and updates both the bare-float
+    # field AND clears the Electrolyte object so the override actually
+    # takes effect (the `effective_*_density_g_cm3` property prefers
+    # the Electrolyte instance when one is set, which is always the
+    # case when the streamlit app builds the config).
+    "separator_density":         (1.20,    5.10,   "Separator SE density (g/cm³)"),
+    "catholyte_density":         (1.20,    5.10,   "Catholyte density (g/cm³)"),
+    # cu/al/pouch thicknesses are stored on CellConfig in cm (the model's
+    # native unit). The (low, high) values here are also in cm — but the
+    # marker annotations and y-axis label are displayed in μm via
+    # DEFAULT_SENSITIVITY_DISPLAY_SCALES below, since μm is the unit
+    # researchers actually quote in papers.
+    "cu_thickness_cm":           (1e-4,    50e-4,  "Cu foil thickness (μm)"),
+    "al_thickness_cm":           (5e-4,    50e-4,  "Al foil thickness (μm)"),
+    "pouch_thickness_cm":        (50e-4,   500e-4, "Pouch material thickness (μm)"),
+    "cathode_porosity":          (0.05,    0.25,   "Cathode porosity"),
+}
 
 
-def _evaluate_with_perturbation(
+# Optional per-parameter display scaling for the marker annotations.
+# Maps parameter name -> (multiplier, unit_label). When a parameter has
+# an entry here, sweep values are multiplied by `multiplier` before
+# being formatted into the in-figure label, so e.g. cm-stored foil
+# thicknesses can render as "1", "5", "50" (μm) instead of "1e-4",
+# "5e-4", "5e-3" (cm). The underlying value passed to the model is
+# unchanged — this is presentation only.
+DEFAULT_SENSITIVITY_DISPLAY_SCALES: dict[str, tuple[float, str]] = {
+    "cu_thickness_cm":    (1e4, "μm"),  # cm → μm
+    "al_thickness_cm":    (1e4, "μm"),
+    "pouch_thickness_cm": (1e4, "μm"),
+}
+
+
+def _fmt_param_value(v: float) -> str:
+    """Compact value formatter for in-figure annotations.
+
+    Picks 0-3 decimal digits depending on the magnitude so that 0.05,
+    1.7, 25, and 100 all render cleanly. Scientific notation is used
+    for sub-0.01 values (foil thicknesses are measured in cm here, so
+    1e-3 etc. show up).
+    """
+    if v == int(v):
+        return f"{int(v)}"
+    av = abs(v)
+    if av >= 100:
+        return f"{v:.0f}"
+    if av >= 10:
+        return f"{v:.1f}"
+    if av >= 1:
+        return f"{v:.2f}"
+    if av >= 0.01:
+        return f"{v:.3g}"
+    return f"{v:.1e}"
+
+# Kept for backward compatibility with anything still importing the old
+# tuple-of-names. Mirrors DEFAULT_SENSITIVITY_RANGES' keys.
+DEFAULT_SENSITIVITY_PARAMS: tuple[str, ...] = tuple(DEFAULT_SENSITIVITY_RANGES.keys())
+
+
+def _get_param_baseline(
     config: CellConfig,
     operating_point: tuple[float, float, float],
     parameter: str,
-    factor: float,
 ) -> float:
-    """Evaluate Wh/kg with a single parameter scaled by ``factor``."""
+    """Return the *baseline* value of a parameter — what its current
+    value would be at this op + config. Operating-point variables come
+    from the op tuple; everything else is a ``CellConfig`` field."""
     thickness, w_sulfur, loading = operating_point
     if parameter == "thickness_um":
-        return float(compute_energy_density(thickness * factor, w_sulfur, loading, config))
+        return float(thickness)
     if parameter == "w_sulfur":
-        return float(compute_energy_density(thickness, w_sulfur * factor, loading, config))
+        return float(w_sulfur)
     if parameter == "cathode_loading_mg_cm2":
-        return float(compute_energy_density(thickness, w_sulfur, loading * factor, config))
-    if not hasattr(config, parameter):
-        raise ValueError(
-            f"unknown parameter {parameter!r}; expected an operating-point "
-            f"name (thickness_um / w_sulfur / cathode_loading_mg_cm2) or a "
-            f"numeric CellConfig field"
+        return float(loading)
+    return float(getattr(config, parameter))
+
+
+def _evaluate_at(
+    config: CellConfig,
+    operating_point: tuple[float, float, float],
+    parameter: str,
+    value: float,
+    *,
+    metric: str = "gravimetric_wh_kg",
+) -> float:
+    """Evaluate the requested energy-density metric with ``parameter``
+    set to the absolute ``value``.
+
+    ``metric`` selects gravimetric (``"gravimetric_wh_kg"``, the default —
+    Wh/kg) or volumetric (``"volumetric_wh_l"`` — Wh/L) energy density.
+    Volumetric goes through ``compute_cell_metrics`` since it needs the
+    full volume bookkeeping.
+    """
+    thickness, w_sulfur, loading = operating_point
+    if parameter == "thickness_um":
+        t, w, l, cfg = float(value), w_sulfur, loading, config
+    elif parameter == "w_sulfur":
+        t, w, l, cfg = thickness, float(value), loading, config
+    elif parameter == "cathode_loading_mg_cm2":
+        t, w, l, cfg = thickness, w_sulfur, float(value), config
+    elif parameter == "separator_density":
+        # Virtual sweep target: SE separator film density. We must clear
+        # `electrolyte` so the bare-float field has effect — the property
+        # `effective_electrolyte_density_g_cm3` prefers the Electrolyte
+        # instance when one is set, which silently nullifies any sweep
+        # of the bare field.
+        cfg = dataclasses.replace(
+            config,
+            electrolyte_density_g_cm3=float(value),
+            electrolyte=None,
         )
-    current = getattr(config, parameter)
-    new_value: float | int = current * factor
-    # Integer-typed fields (n_cathode_layers etc.) need an int; round and
-    # clamp to >= 1 so a -20% perturbation of "40 layers" gives 32, not 32.0.
-    if isinstance(current, int) and not isinstance(current, bool):
-        new_value = max(1, int(round(new_value)))
-    new_config = dataclasses.replace(config, **{parameter: new_value})
-    return float(compute_energy_density(thickness, w_sulfur, loading, new_config))
+        t, w, l = thickness, w_sulfur, loading
+    elif parameter == "catholyte_density":
+        # Same trick for the catholyte (the SE mixed inside the
+        # composite cathode). `effective_catholyte_density_g_cm3`
+        # prefers `catholyte` when set, so we clear it.
+        cfg = dataclasses.replace(
+            config,
+            catholyte_density_g_cm3=float(value),
+            catholyte=None,
+        )
+        t, w, l = thickness, w_sulfur, loading
+    else:
+        if not hasattr(config, parameter):
+            raise ValueError(
+                f"unknown parameter {parameter!r}; expected an operating-point "
+                f"name (thickness_um / w_sulfur / cathode_loading_mg_cm2) or a "
+                f"numeric CellConfig field"
+            )
+        current = getattr(config, parameter)
+        new_value: float | int = value
+        if isinstance(current, int) and not isinstance(current, bool):
+            new_value = max(1, int(round(value)))
+        cfg = dataclasses.replace(config, **{parameter: new_value})
+        t, w, l = thickness, w_sulfur, loading
+
+    if metric == "gravimetric_wh_kg":
+        return float(compute_energy_density(t, w, l, cfg))
+    if metric == "volumetric_wh_l":
+        return float(compute_cell_metrics(t, w, l, cfg).volumetric_wh_l)
+    raise ValueError(
+        f"unknown metric {metric!r}; expected 'gravimetric_wh_kg' or "
+        f"'volumetric_wh_l'"
+    )
 
 
 def plot_sensitivity(
@@ -330,96 +468,210 @@ def plot_sensitivity(
     operating_point: tuple[float, float, float],
     parameters: Sequence[str] | None = None,
     *,
-    fractional_perturbation: float = 0.20,
+    parameter_ranges: dict[str, tuple[float, float]] | None = None,
+    n_points: int = 11,
+    metric: str = "gravimetric_wh_kg",
+    xlim: tuple[float, float] | None = None,
     ax: Axes | None = None,
     title: str | None = None,
 ) -> Figure:
-    """Tornado plot of Wh/kg sensitivity to ±X% perturbations.
+    """Sensitivity plot — for each parameter, sweep ``n_points`` evenly
+    across its realistic ``(low, high)`` range and plot the change in
+    the chosen energy-density metric (Wh/kg or Wh/L) from baseline as a
+    connected sequence of markers per row.
 
-    Each parameter is scaled by ``(1 - p)`` and ``(1 + p)`` (default p=0.20)
-    relative to its baseline value. Bars are ranked by the larger of the
-    two |Δ Wh/kg| arms, so the most-influential parameter is at the top.
-    Operating-point names (``thickness_um``, ``w_sulfur``,
-    ``cathode_loading_mg_cm2``) and any numeric ``CellConfig`` field are
-    valid parameter names.
+    Parameters
+    ----------
+    metric
+        Either ``"gravimetric_wh_kg"`` (default — Wh/kg) or
+        ``"volumetric_wh_l"`` (Wh/L).
+    xlim
+        Optional ``(lo, hi)`` x-axis clamp in Δ-metric units. If
+        omitted, matplotlib auto-scales to the data extent. Applied
+        AFTER ``tight_layout`` so the figure margins are stable
+        regardless of how narrow the user clamps the range.
+
+    Each marker is annotated with the parameter value used, so the
+    reader can read the rate of change directly (e.g. how much Wh/kg is
+    gained going from sulfur 0.30 → 0.35 vs 0.65 → 0.70). Markers are
+    colored on a blue→red gradient: leftmost (blue) = parameter at its
+    low value, rightmost (red) = high value.
+
+    Rows are sorted bottom-up by the maximum |Δ| any sweep point
+    reaches — most-sensitive parameters at the top. Bar lengths are
+    NOT directly comparable across parameters (each knob moves through
+    a different absolute range); within a row the spacing exposes
+    non-linearity (uneven marker spacing along x = non-linear response).
     """
+    if metric not in ("gravimetric_wh_kg", "volumetric_wh_l"):
+        raise ValueError(
+            f"metric must be 'gravimetric_wh_kg' or 'volumetric_wh_l'; "
+            f"got {metric!r}"
+        )
+
+    ranges: dict[str, tuple[float, float, str]] = dict(DEFAULT_SENSITIVITY_RANGES)
+    if parameter_ranges:
+        for k, (lo, hi) in parameter_ranges.items():
+            display = ranges.get(k, (0.0, 0.0, k))[2]
+            ranges[k] = (float(lo), float(hi), display)
+
     if parameters is None:
-        parameters = DEFAULT_SENSITIVITY_PARAMS
-    p = float(fractional_perturbation)
-    baseline = float(compute_energy_density(*operating_point, config))
+        params = list(ranges.keys())
+    else:
+        params = list(parameters)
 
-    rows: list[tuple[str, float, float]] = []
-    for param in parameters:
-        try:
-            low = _evaluate_with_perturbation(config, operating_point, param, 1.0 - p)
-            high = _evaluate_with_perturbation(config, operating_point, param, 1.0 + p)
-        except (ValueError, TypeError):
-            # Skip parameters that don't accept the perturbed value (e.g.
-            # int field rounding to zero, validation rejecting it).
+    if metric == "gravimetric_wh_kg":
+        baseline = float(compute_energy_density(*operating_point, config))
+        unit_label = "Wh/kg"
+    else:
+        baseline = float(
+            compute_cell_metrics(*operating_point, config).volumetric_wh_l
+        )
+        unit_label = "Wh/L"
+
+    rows: list[tuple[str, np.ndarray, np.ndarray, str]] = []
+    for param in params:
+        if param not in ranges:
             continue
-        rows.append((param, low - baseline, high - baseline))
-    # Sort: smallest impact at the bottom, largest at the top (matplotlib
-    # plots barh from bottom up, so we reverse here for visual order).
-    rows.sort(key=lambda r: max(abs(r[1]), abs(r[2])))
+        lo_val, hi_val, display = ranges[param]
+        x_vals = np.linspace(float(lo_val), float(hi_val), n_points)
+        try:
+            y_vals = np.array([
+                _evaluate_at(
+                    config, operating_point, param, float(x), metric=metric,
+                ) - baseline
+                for x in x_vals
+            ])
+        except (ValueError, TypeError):
+            continue
+        rows.append((param, x_vals, y_vals, display))
 
-    labels = [r[0] for r in rows]
-    lows = [r[1] for r in rows]
-    highs = [r[2] for r in rows]
+    # Sort smallest-impact at the bottom, largest at the top.
+    rows.sort(key=lambda r: max(abs(r[2].max()), abs(r[2].min())))
 
     if ax is None:
-        # Minimum height of ~2.5 inches so title + xlabel + legend always
-        # fit; grow with row count for many-parameter plots.
-        height = max(2.5, 0.4 + 0.45 * len(rows))
-        fig, ax = plt.subplots(figsize=(7, height))
+        height = max(3.5, 0.6 + 0.65 * len(rows))
+        fig, ax = plt.subplots(figsize=(10.0, height))
     else:
         fig = ax.figure
 
-    ys = np.arange(len(rows))
-    ax.barh(ys, lows,  color="#3b82f6", height=0.7, label=f"−{int(p * 100)}%")
-    ax.barh(ys, highs, color="#ef4444", height=0.7, label=f"+{int(p * 100)}%")
-    ax.axvline(0, color="black", linewidth=0.7)
-    ax.set_yticks(ys)
-    ax.set_yticklabels(labels)
-    ax.set_xlabel(f"Δ Wh/kg from baseline ({baseline:.0f} Wh/kg)")
-    ax.set_title(title or f"Sensitivity (±{int(p * 100)}% perturbation)")
-    ax.legend(loc="lower right", fontsize=9)
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
+    for i, (param, x_vals, y_vals, _display) in enumerate(rows):
+        # Connecting line through the sweep — lets the reader trace the
+        # response from low → high parameter value. clip_on=True so a
+        # narrow xlim cleanly hides off-range segments instead of
+        # rendering them in the figure margin.
+        ax.plot(
+            y_vals, np.full_like(y_vals, i, dtype=float),
+            "-", color="lightgray", linewidth=0.8, zorder=1,
+            clip_on=True,
+        )
+        # Markers colored on a coolwarm gradient: blue = low parameter
+        # value, red = high parameter value (regardless of which side of
+        # zero the marker lands on, so "inverse" parameters like pouch
+        # thickness still read naturally).
+        ax.scatter(
+            y_vals, np.full_like(y_vals, i, dtype=float),
+            c=np.linspace(0.0, 1.0, len(x_vals)),
+            cmap="coolwarm", s=42, vmin=0.0, vmax=1.0,
+            edgecolor="white", linewidth=0.5, zorder=2,
+            clip_on=True,
+        )
+        # Optional per-parameter display rescaling — e.g. cm-stored foil
+        # thicknesses get multiplied by 1e4 so they read as "1, 5, 50"
+        # μm instead of "1e-4, 5e-4, 5e-3" cm.
+        scale, _unit = DEFAULT_SENSITIVITY_DISPLAY_SCALES.get(param, (1.0, ""))
+        # Annotate every marker with its parameter value — alternating
+        # above / below to give vertical breathing room. clip_on=True is
+        # CRUCIAL: matplotlib's Axes.text defaults to clip_on=False, so
+        # without this, labels for off-range markers get drawn beyond
+        # the axes box and pollute the figure margin (which then drags
+        # tight_layout's axes-position calculation around when xlim
+        # narrows).
+        for j, (yv, xv) in enumerate(zip(y_vals, x_vals)):
+            offset_y = 0.22 if j % 2 == 0 else -0.22
+            va = "bottom" if offset_y > 0 else "top"
+            ax.text(
+                yv, i + offset_y, _fmt_param_value(float(xv) * scale),
+                ha="center", va=va, fontsize=6, color="#374151",
+                clip_on=True,
+            )
+
+    ax.set_yticks(np.arange(len(rows)))
+    ax.set_yticklabels([r[3] for r in rows])
+    ax.axvline(0, color="black", linewidth=0.8, zorder=3)
+    ax.set_xlabel(f"Δ {unit_label} from baseline ({baseline:.0f} {unit_label})")
+    ax.set_title(
+        title or f"Sensitivity sweep — {unit_label}, each parameter "
+        "across its realistic range"
+    )
+    ax.set_ylim(-0.7, len(rows) - 0.3)
+    _apply_box_frame(ax, x_minor=True, y_minor=False)
+    # tight_layout BEFORE set_xlim so the figure margins are computed
+    # against the natural data extent — narrowing xlim afterwards just
+    # zooms the visible region without resizing the figure.
     fig.tight_layout()
+    if xlim is not None:
+        ax.set_xlim(*xlim)
     return fig
 
 
 def plot_comparison(
-    configs: Sequence[tuple[str, CellConfig]],
-    operating_point: tuple[float, float, float],
+    configs: Sequence[tuple],
+    operating_point: tuple[float, float, float] | None = None,
     *,
     metrics: Sequence[str] = ("gravimetric_wh_kg", "volumetric_wh_l"),
     composition: CathodeComposition | float | None = None,
     ax: Axes | None = None,
     title: str | None = None,
+    xtick_rotation: float = 60.0,
 ) -> Figure:
-    """Side-by-side bar chart of selected metrics across multiple cell configs.
+    """Side-by-side bar chart of selected metrics across cell configs.
 
-    Pass a list of ``(label, CellConfig)`` pairs and the same operating
-    point used in ``compute_cell_metrics``; the chart shows one bar per
-    config per metric. Default metrics are gravimetric and volumetric Wh
-    densities; pass any ``CellMetrics`` field name.
+    Each entry in ``configs`` is either ``(label, CellConfig)`` — uses
+    the global ``operating_point`` — or ``(label, CellConfig, op_tuple)``
+    where ``op_tuple = (thickness_um, w_sulfur, cathode_loading_mg_cm2)``
+    overrides the operating point for that one config. The mixed form
+    is the right way to build "trade-off" comparisons (e.g. one bar
+    with thinner SE *and* lower loading).
+
+    Default metrics are gravimetric and volumetric Wh densities; pass
+    any ``CellMetrics`` field name.
     """
     if not configs:
         raise ValueError("configs must contain at least one (label, CellConfig)")
 
-    thickness, w_sulfur, loading = operating_point
-    comp = composition if composition is not None else w_sulfur
-
-    labels = [c[0] for c in configs]
-    results = [
-        compute_cell_metrics(thickness, comp, loading, c[1]) for c in configs
-    ]
+    labels: list[str] = []
+    results = []
+    for entry in configs:
+        if len(entry) == 3:
+            label, cfg, op = entry
+        elif len(entry) == 2:
+            label, cfg = entry
+            if operating_point is None:
+                raise ValueError(
+                    "operating_point is required when configs uses 2-tuples"
+                )
+            op = operating_point
+        else:
+            raise ValueError(
+                f"each entry must be (label, cfg) or (label, cfg, op); "
+                f"got {len(entry)} elements"
+            )
+        thickness, w_sulfur, loading = op
+        comp = composition if composition is not None else w_sulfur
+        results.append(
+            compute_cell_metrics(thickness, comp, loading, cfg)
+        )
+        labels.append(label)
 
     n_metrics = len(metrics)
     if ax is None:
+        # Wider footprint per panel + extra height so tilted xticks
+        # don't overlap the metric label below.
         fig, axes = plt.subplots(
-            1, n_metrics, figsize=(4.0 * n_metrics, 4.0), squeeze=False
+            1, n_metrics,
+            figsize=(4.5 * n_metrics, 5.5),
+            squeeze=False,
         )
         axes_list = list(axes[0])
     else:
@@ -447,10 +699,13 @@ def plot_comparison(
         bars = a.bar(np.arange(len(labels)), values, color=bar_colors,
                      edgecolor="white", linewidth=0.5)
         a.set_xticks(np.arange(len(labels)))
-        a.set_xticklabels(labels, rotation=20, ha="right")
+        # rotation_mode="anchor" pins the right end of each label to its
+        # tick — the tilted text doesn't drift left as labels lengthen.
+        a.set_xticklabels(
+            labels, rotation=xtick_rotation, ha="right",
+            rotation_mode="anchor", fontsize=9,
+        )
         a.set_ylabel(pretty_metric.get(metric, metric.replace("_", " ")))
-        a.spines["top"].set_visible(False)
-        a.spines["right"].set_visible(False)
         for bar, v in zip(bars, values):
             a.text(
                 bar.get_x() + bar.get_width() / 2,
@@ -460,6 +715,7 @@ def plot_comparison(
             )
         if values:
             a.set_ylim(0, max(values) * 1.15)
+        _apply_box_frame(a, x_minor=False, y_minor=True)
 
     if title:
         fig.suptitle(title)
@@ -515,9 +771,15 @@ def plot_pareto(
     else:
         fig = ax.figure
 
+    # Use the parameter's display label from DEFAULT_SENSITIVITY_RANGES
+    # (falls back to the raw name) so titles read naturally.
+    display_param = (
+        DEFAULT_SENSITIVITY_RANGES.get(parameter, (0, 0, parameter))[2]
+    )
+
     ax.plot(grav, vol, "-o", color="#22c55e",
             markeredgecolor="white", markeredgewidth=1.0,
-            label=label or f"sweep over {parameter}")
+            label=label or f"sweep over {display_param}")
     if annotate:
         for x, y, v in zip(grav, vol, used_values):
             ax.annotate(
@@ -527,10 +789,9 @@ def plot_pareto(
             )
     ax.set_xlabel("Gravimetric energy density (Wh/kg)")
     ax.set_ylabel("Volumetric energy density (Wh/L)")
-    ax.set_title(title or f"Pareto sweep: {parameter}")
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
+    ax.set_title(title or f"Pareto sweep: {display_param}")
     if label:
         ax.legend(loc="best", fontsize=9)
+    _apply_box_frame(ax, x_minor=True, y_minor=True)
     fig.tight_layout()
     return fig
