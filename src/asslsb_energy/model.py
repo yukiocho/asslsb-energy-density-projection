@@ -28,6 +28,37 @@ class CellMetrics:
     pack_volumetric_wh_l: Any
 
 
+def _validate_inputs(
+    thickness_um: float | np.ndarray,
+    composition: CathodeComposition | float | np.ndarray,
+    cathode_loading_mg_cm2: float | np.ndarray,
+) -> None:
+    """Sanity-check the three runtime inputs.
+
+    Catches the obvious unphysical values at the entry point so the
+    bookkeeping never silently produces a meaningless number. Array
+    inputs are checked with ``np.any(... < threshold)`` to handle the
+    heatmap path. ``CathodeComposition`` already validates itself in
+    ``__post_init__`` — the bare-float / array path is checked here.
+    """
+    if np.any(np.asarray(thickness_um) <= 0.0):
+        raise ValueError(
+            f"thickness_um must be > 0; got {thickness_um!r}"
+        )
+    if np.any(np.asarray(cathode_loading_mg_cm2) < 0.0):
+        raise ValueError(
+            "cathode_loading_mg_cm2 must be >= 0; got "
+            f"{cathode_loading_mg_cm2!r}"
+        )
+    if not isinstance(composition, CathodeComposition):
+        comp_arr = np.asarray(composition)
+        if np.any(comp_arr < 0.0) or np.any(comp_arr > 1.0):
+            raise ValueError(
+                "composition (sulfur weight fraction) must be in [0, 1]; "
+                f"got {composition!r}"
+            )
+
+
 def _resolve_composition(
     composition: CathodeComposition | float | np.ndarray,
 ) -> tuple[Any, CathodeComposition | None]:
@@ -90,6 +121,8 @@ def compute_energy_density(
     fractions are stored for downstream features (volumetric energy density,
     cathode porosity, etc.) added in later phases.
     """
+    _validate_inputs(thickness_um, composition, cathode_loading_mg_cm2)
+
     if isinstance(composition, CathodeComposition):
         w_sulfur: float | np.ndarray = composition.w_sulfur
     else:
@@ -193,6 +226,7 @@ def compute_cell_metrics(
     cathode porosity. Active-material density defaults to S (2.07 g/cm³)
     or Li2S (1.66) based on ``config.cathode_active``.
     """
+    _validate_inputs(thickness_um, composition, cathode_loading_mg_cm2)
     cfg = config
     w_sulfur, full_comp = _resolve_composition(composition)
 

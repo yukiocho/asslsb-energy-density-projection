@@ -17,6 +17,43 @@ LEGACY_REFERENCES = {
 }
 
 
+# Pinned references for *non-default* configurations. These guard against
+# silent regressions in the variant-specific code paths (bipolar bookkeeping,
+# anodeless = no Li mass, etc.). Keys = a label; values = (config_kwargs,
+# operating_point, expected_wh_kg).
+VARIANT_REFERENCES: dict[str, tuple[dict, tuple[float, float, float], float]] = {
+    # Anodeless + Li2S is the canonical "all Li sourced from cathode" design.
+    "anodeless_li2s": (
+        dict(cathode_active="Li2S", anode_type="anodeless"),
+        (50.0, 0.45, 20.0),
+        475.46029731463364,
+    ),
+    # Bipolar replaces the per-cell Cu+Al pair with one Al-equivalent plate
+    # per inter-cell interface; should raise Wh/kg vs. the default stack.
+    "bipolar_default": (
+        dict(bipolar=True),
+        (50.0, 0.45, 20.0),
+        612.7353684228334,
+    ),
+    # High-energy corner near the 1000 Wh/kg iso-contour — the upper end
+    # of the design window, which is exactly where the heatmap user is
+    # likely to be reading off claims.
+    "high_corner": (
+        dict(),
+        (25.0, 0.70, 30.0),
+        1040.1146421236413,
+    ),
+    # Low-energy edge near the 0 Wh/kg side: thick separator + low loading
+    # + low sulfur. Catches sign / bookkeeping bugs in the inactive-mass
+    # terms that would otherwise hide on high-energy cells.
+    "low_edge": (
+        dict(),
+        (200.0, 0.20, 2.0),
+        24.338021729879607,
+    ),
+}
+
+
 @pytest.mark.parametrize("inputs,expected", LEGACY_REFERENCES.items())
 def test_legacy_regression_scalar(inputs, expected):
     """Bare-float (legacy) form reproduces pinned reference values."""
@@ -60,3 +97,13 @@ def test_zero_loading_zero_energy():
     cfg = CellConfig()
     got = compute_energy_density(50.0, 0.45, 0.0, cfg)
     assert got == pytest.approx(0.0, abs=1e-12)
+
+
+@pytest.mark.parametrize("label", list(VARIANT_REFERENCES))
+def test_variant_regression(label):
+    """Pin Wh/kg for non-default configs (anodeless / bipolar / corners)
+    to within 0.1% — the same regression bar as the legacy baseline."""
+    cfg_kwargs, op, expected = VARIANT_REFERENCES[label]
+    cfg = CellConfig(**cfg_kwargs)
+    got = compute_energy_density(*op, cfg)
+    assert got == pytest.approx(expected, rel=1e-3)
