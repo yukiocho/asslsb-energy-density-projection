@@ -180,3 +180,22 @@ class CellConfig:
             (1.0 - w_b) / self.effective_electrolyte_density_g_cm3
             + w_b / C.DEFAULT_SEPARATOR_BINDER_DENSITY_G_CM3
         )
+
+    # ----- YAML round-trip (delegates to asslsb_energy.io to keep the
+    #       PyYAML import lazy and the dependency tree shallow) -----
+    def to_yaml(self) -> str:
+        """Serialize this config to a YAML string.
+
+        Round-trips exactly via :meth:`from_yaml`. Nested ``Electrolyte``
+        instances (``electrolyte``, ``catholyte``) are embedded by value,
+        so the YAML is self-contained.
+        """
+        from .io import cellconfig_to_yaml
+        return cellconfig_to_yaml(self)
+
+    @classmethod
+    def from_yaml(cls, text: str) -> "CellConfig":
+        """Deserialize a config from a YAML string. Inverse of
+        :meth:`to_yaml`."""
+        from .io import cellconfig_from_yaml
+        return cellconfig_from_yaml(text)
