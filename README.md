@@ -8,8 +8,10 @@ Computes cell-level gravimetric energy density (Wh/kg) as a function of catholyt
 
 ## Live demo
 
-> **TODO:** populate with the Streamlit Community Cloud URL once deployed
-> (e.g. `https://asslsb-energy.streamlit.app`).
+**App:** https://solid-lithium-sulfur-energydensity.streamlit.app
+
+> Access is restricted during the paper embargo — request a viewer
+> invite from the authors if you need access.
 
 A scientist can drag the three primary sliders (electrolyte thickness,
 sulfur weight ratio, cathode loading), pick an active material / anode /

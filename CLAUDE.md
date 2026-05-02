@@ -10,6 +10,15 @@ Google Drive to a colon-free path because Python's `venv` refuses paths
 containing `:` and Drive sync conflicts with active development. GitHub
 syncs the repo across devices now (remote: `yukiocho/asslsb-energy-density-projection`).
 
+## Live demo
+
+https://solid-lithium-sulfur-energydensity.streamlit.app — Streamlit
+Community Cloud deploy of `app/streamlit_app.py`, set to **Private**
+during the paper embargo (only invited GitHub viewers can load it).
+Built from `main`, Python 3.12 in the Cloud's Advanced settings (the
+matplotlib `<3.10` pin doesn't have wheels for Python 3.13/3.14, so we
+explicitly pin the runtime). Deployed via PR #8.
+
 ## What this project is
 
 A small scientific Python tool that projects the cell-level gravimetric energy density (Wh/kg) of an all-solid-state lithium–sulfur (ASSLSB) battery as a function of three primary design knobs:
