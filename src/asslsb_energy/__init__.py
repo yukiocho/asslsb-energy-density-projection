@@ -20,6 +20,7 @@ from .model import (
     compute_volume_breakdown,
     compute_volumetric_energy_density,
 )
+from . import tools  # Phase 6 — LLM-friendly tool wrappers
 
 __all__ = [
     "CathodeComposition",
@@ -41,5 +42,6 @@ __all__ = [
     "load_cellconfig",
     "save_cellconfig",
     "save_figure",
+    "tools",
 ]
 __version__ = "0.1.0"
