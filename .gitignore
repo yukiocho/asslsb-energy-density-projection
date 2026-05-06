@@ -39,6 +39,9 @@ htmlcov/
 !docs/**/*.png
 !docs/**/*.pdf
 !docs/**/*.svg
+# Bundled UI assets shipped with the Streamlit app (cell schematic etc.)
+!app/assets/**/*.png
+!app/assets/**/*.svg
 
 # OS / editor
 .DS_Store

@@ -70,7 +70,12 @@ Default cell: 40-layer stack, 10×5 cm pouch, 1.7 V, sulfide-electrolyte density
 │   ├── anodeless_demo.py                # Phase 2.3 demo
 │   └── bipolar_demo.py                  # Phase 2.5 demo
 ├── app/
-│   └── streamlit_app.py                 # Phase 5 — surfaces every Phase 2 knob
+│   ├── streamlit_app.py                 # Phase 5 — surfaces every Phase 2 knob
+│   └── assets/
+│       └── cell_schematic.png           # Cropped from companion-paper Fig S1
+│                                        # (40-layer ASSLSB pouch cutaway).
+│                                        # Paper-tied; if Fig S1 is revised in
+│                                        # the manuscript, refresh this file too.
 ├── tests/                               # 65 tests across composition/model/electrolyte/anode/active/
 │   │                                    #   bipolar/porosity/volumetric/pack
 │   └── ...

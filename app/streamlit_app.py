@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import dataclasses
 import io
+from pathlib import Path
 
 import numpy as np
 import matplotlib.pyplot as plt
@@ -64,6 +65,11 @@ APP_CONTOUR_LEVELS = tuple(range(100, 1001, 100))
 APP_CONTOUR_COLORS = [to_hex(cm.Blues(v)) for v in np.linspace(0.30, 1.0, len(APP_CONTOUR_LEVELS))]
 
 DEFAULT_BINDER_FRACTION = 0.005
+
+# Resolve the bundled cell-schematic image relative to this file so the
+# path works regardless of where `streamlit run` was invoked from.
+_APP_DIR = Path(__file__).resolve().parent
+CELL_SCHEMATIC_PATH = _APP_DIR / "assets" / "cell_schematic.png"
 
 # Per-active-material default average voltage (V vs Li). Applied as a
 # *default* when the user picks an active material; the Cell-level voltage
@@ -417,6 +423,28 @@ def main() -> None:
         "Slide the three primary design knobs and see Wh/kg, Wh/L, and "
         "pack-level metrics update live."
     )
+
+    # Cell schematic so first-time visitors can map sidebar parameters to
+    # actual physical layers in the cell. Collapsible — power users can
+    # tuck it away. Source: Supplementary Figure 1 of the companion paper.
+    with st.expander(
+        "📐 Cell schematic — what do these parameters mean?",
+        expanded=True,
+    ):
+        st.image(
+            str(CELL_SCHEMATIC_PATH),
+            caption=(
+                "Internal structure of a 40-layer ASSLSB pouch cell with "
+                "double-sided electrodes. The sliders in the sidebar map "
+                "to: solid-state electrolyte separator thickness, sulfur "
+                "weight fraction inside the sulfur cathode, and total "
+                "cathode loading (mg/cm² per side). Cu and Al current "
+                "collectors sit between adjacent Li-anode / S-cathode "
+                "layers; the aluminized pouch wraps the whole stack. "
+                "Source: Cho et al., Supplementary Figure 1."
+            ),
+            use_container_width=True,
+        )
 
     _ensure_composition_state()
     _ensure_fix_state()
