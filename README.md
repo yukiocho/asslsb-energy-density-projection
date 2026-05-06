@@ -45,9 +45,29 @@ The app opens at `http://localhost:8501`.
    **Settings → Sharing**, set viewer access to *private* and share the
    link only with co-authors.
 
+## AI assistant integration (MCP)
+
+This package ships an MCP (Model Context Protocol) server so any
+MCP-aware LLM client — Claude Desktop, Cursor, ChatGPT-with-MCP, Zed,
+Cline — can query the model in natural language:
+
+```bash
+pip install asslsb-energy[mcp]
+```
+
+Then add three lines to your client's MCP config (see
+[`docs/mcp.md`](docs/mcp.md) for full setup instructions). The server
+runs as a **local stdio subprocess** on your machine — no hosted
+endpoint, no account, no telemetry. Your prompts and results never
+leave your laptop; the package contains zero phone-home code.
+
+Tools exposed: `compute_energy_density`, `find_configurations_for_target`
+(inverse design), `describe_cellconfig`, `list_electrolyte_library`.
+
 ## Status
 
-Phase 5 complete: model, tests, heatmap, additional outputs (mass /
-volume breakdowns, sensitivity, comparison, Pareto), config I/O, and
-the Streamlit app are all live. See `docs/roadmap.md` for the full
-8-phase build plan.
+Phase 6 complete: model, tests, heatmap, additional outputs (mass /
+volume breakdowns, sensitivity, comparison, Pareto), config I/O,
+Streamlit app, and the MCP server are all live. See
+`docs/roadmap.md` for the remaining phases (polish + IP consultation
++ publication-day release).

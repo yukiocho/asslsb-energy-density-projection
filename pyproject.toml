@@ -42,6 +42,18 @@ dev = [
 app = [
     "streamlit>=1.32",
 ]
+# Phase 6 — exposes the model as MCP (Model Context Protocol) tools so
+# Claude Desktop / Cursor / ChatGPT-with-MCP / Zed users can query the
+# tool in natural language. The server runs as a local stdio subprocess
+# launched by the user's LLM client; no hosting required.
+mcp = [
+    "mcp>=1.0",
+]
+
+[project.scripts]
+# `pip install asslsb-energy[mcp]` exposes this entry point so a user's
+# LLM-client config can launch the MCP server with a single `command`.
+asslsb-energy-mcp = "asslsb_energy.mcp_server:run"
 
 [project.urls]
 Homepage = "https://github.com/yukiocho/asslsb-energy-density-projection"

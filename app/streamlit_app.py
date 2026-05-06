@@ -423,6 +423,13 @@ def main() -> None:
         "Slide the three primary design knobs and see Wh/kg, Wh/L, and "
         "pack-level metrics update live."
     )
+    st.caption(
+        "💡 Want natural-language queries? This tool also ships as an "
+        "**MCP server** — connect it to Claude Desktop, Cursor, Zed, or "
+        "ChatGPT (with MCP) and ask in plain English. "
+        "See [docs/mcp.md on GitHub](https://github.com/yukiocho/"
+        "asslsb-energy-density-projection/blob/main/docs/mcp.md)."
+    )
 
     # Cell schematic so first-time visitors can map sidebar parameters to
     # actual physical layers in the cell. Collapsible — power users can
