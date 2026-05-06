@@ -4,6 +4,22 @@ A step-by-step checklist for taking your single-file Python script to a publishe
 
 Total estimated effort: **3–6 weeks of part-time work**, depending on how much of the AI / inverse-design layer you build.
 
+### Current status (2026-05)
+
+| Phase | Status | Notes |
+|---|---|---|
+| 0 — Bootstrap | ✅ Done | |
+| 1 — Package refactor | ✅ Done | |
+| 2 — Expand physics | ✅ Done | All 8 sub-phases (electrolyte library, anode types, active-material toggle, bipolar, porosity, volumetric, pack, composite cathode + catholyte/separator binder split) shipped |
+| 3 — Tests & CI | ✅ Done | 151+ tests, CI green on Py 3.10 / 3.11 / 3.12 |
+| 4 — Additional outputs | ✅ Done | Mass/volume breakdowns, sensitivity, comparison, Pareto, YAML I/O all in `asslsb_energy.plot` and `asslsb_energy.io` |
+| 5 — Streamlit app | ✅ Done | Live at `https://solid-lithium-sulfur-energydensity.streamlit.app`, "Only specific people" mode during paper embargo |
+| 6 — MCP server | ⏳ Next | Replaces the original "AI chat in app" plan — see updated Phase 6 below |
+| 7 — Pre-submission polish | ⏳ Pending | Docs, citation, examples, **and tech-transfer consultation** |
+| 8 — Publication-day release | ⏸️ Waiting on paper | |
+
+**~5–8 days of work remaining** before the paper can ship with the public release coordinated.
+
 ---
 
 ## Phase 0 — Bootstrap (½ day)
@@ -128,62 +144,174 @@ Total estimated effort: **3–6 weeks of part-time work**, depending on how much
 
 ---
 
-## Phase 6 — Optional: AI chat layer in the app (3–7 days)
+## Phase 6 — MCP server (1.5–2 days)
 
-**Goal:** User types "how do I get to 500 Wh/kg at 60% sulfur?" — the LLM answers, optionally moves sliders.
+**Goal:** Researchers using Claude Desktop, Cursor, ChatGPT (with MCP), Zed, or any MCP-aware LLM client can ask their assistant to query this tool in natural language.
 
-Skip this phase if you're tight on time before submission; add it as a v1.1 feature post-paper if needed.
+**This replaces the original "AI chat layer in the app" plan.** After Phase 5 shipped, MCP (Model Context Protocol) became the cleaner architecture:
 
-- [ ] Add `anthropic` (or `openai`) to the optional `[app]` dependency group.
-- [ ] Add a **BYOK** (bring-your-own-key) input in the Streamlit sidebar — don't hardcode an API key. Store in `st.session_state` only.
-- [ ] Define the LLM tools as Python functions with strict signatures:
-  - `compute_energy_density(...) -> dict` (returns Wh/kg, Wh/L, mass breakdown)
-  - `set_parameters(updates: dict) -> str` (writes to `st.session_state`, returns confirmation)
-  - `find_configurations_for_target(target_wh_kg, constraints: dict) -> list[dict]` (Tier 3 inverse design — uses scipy.optimize or a grid search)
-  - `describe_assumptions() -> dict` (returns current `CellConfig` as JSON)
-- [ ] Write a **strict system prompt**: "You are an assistant for a Li-S solid-state battery energy density tool. Never estimate numerical values yourself — always call `compute_energy_density` or `find_configurations_for_target`. If you cannot call a tool, say so. Cite units with every number."
-- [ ] Add a **chat panel** to the Streamlit app (`st.chat_input`, `st.chat_message`).
-- [ ] Implement the tool-calling loop: send messages + tool definitions, handle tool_use blocks by calling the Python function, send tool_result back, render assistant text.
-- [ ] Add a **rate limit** on the demo path (if you offer one) — e.g., max 20 queries/hour per session — so a viral moment doesn't drain your wallet.
-- [ ] Add a one-line disclaimer in the chat: "Computations are exact; explanations are AI-generated and may contain errors."
-- [ ] Test with adversarial questions: "what's the energy density at thickness=-50?", "make it 10000 Wh/kg", "what about Na-S?". The bot should refuse, redirect, or call the tool gracefully.
-- [ ] Commit: "Add AI chat assistant with tool calling."
+- The model exposes itself as **tools** to whichever LLM the user is already running, instead of embedding a chat UI inside Streamlit.
+- Skipped Streamlit-side complexity: no BYOK key entry, no rate limiting, no LLM cost exposure, no tool-call loop UI. The user's own LLM client handles all of that.
+- Local-stdio MCP means no server to host: the user installs your package, configures their LLM client to launch it as a subprocess, and the tool runs on their machine. **Zero ongoing cost, zero retained queries** (privacy by architecture).
+- ChatGPT Apps + MCP, Claude Desktop, Cursor, Zed, Cline, Continue all support MCP — single integration reaches the whole ecosystem.
 
-**Definition of done:** A user types "show me a 500 Wh/kg configuration at 60% sulfur" and the sliders snap to a feasible setting with the LLM explaining what it changed and why. No hallucinated numbers.
+**Architecture:**
+
+```
+asslsb_energy/
+├── tools.py            # NEW — strict-typed wrappers around model.py;
+│                          single source of truth for "what an LLM can ask"
+└── mcp_server.py       # NEW — exposes tools.py as an MCP stdio server
+```
+
+`tools.py` is also reusable: if you ever want an in-app chat panel later, it consumes the same `tools.py` rather than duplicating tool definitions.
+
+### Tasks
+
+- [ ] Add `mcp` (Anthropic's official Python SDK for MCP) to a new optional dependency group: `pip install -e ".[mcp]"`.
+- [ ] Create `asslsb_energy/tools.py` with strict-typed, JSON-friendly wrappers:
+  - `compute_energy_density(thickness_um, sulfur_weight_ratio, cathode_loading_mg_cm2, **config_overrides) -> dict` — returns Wh/kg, Wh/L, energy_wh, mass_breakdown, volume_breakdown, all JSON-serializable.
+  - `find_configurations_for_target(target_wh_kg, constraints: dict | None = None) -> list[dict]` — inverse design via grid search or scipy.optimize. Returns ranked list of feasible configurations.
+  - `describe_cellconfig(config_overrides: dict | None = None) -> dict` — returns the resolved `CellConfig` as JSON. Useful for "what assumptions does this tool make?".
+  - `list_electrolyte_library() -> list[dict]` — exposes the 11-entry SE library so the LLM can pick a material by name.
+- [ ] Create `asslsb_energy/mcp_server.py` that registers each `tools.py` function as an MCP tool with a clear, unit-bearing description. The LLM picks tools based on these descriptions, so they matter.
+- [ ] Add an entry-point script in `pyproject.toml`:
+  ```toml
+  [project.scripts]
+  asslsb-energy-mcp = "asslsb_energy.mcp_server:run"
+  ```
+  so users launch the server via `asslsb-energy-mcp` from terminal or a config-file `command` field.
+- [ ] Test with adversarial prompts via MCP Inspector or a real Claude Desktop session:
+  - "What's the energy density at thickness = −50 μm?" — should validate and return `ValueError`-style structured error.
+  - "Make it 10000 Wh/kg" — `find_configurations_for_target` should return an empty list and explain infeasibility.
+  - "What about Na-S?" — out of scope; `describe_cellconfig` should surface the assumption that the model is Li-S only.
+- [ ] Add a small banner near the title of the Streamlit app pointing power users at MCP:
+  > 💡 *Want natural-language queries? This tool also ships as an MCP server — connect it to Claude Desktop / Cursor / ChatGPT (with MCP) and ask in plain English. See [docs/mcp.md](mcp.md).*
+- [ ] Write `docs/mcp.md` with copy-paste setup instructions for:
+  - Claude Desktop (edit `~/Library/Application Support/Claude/claude_desktop_config.json`)
+  - Cursor / Zed / Cline / Continue
+  - ChatGPT Apps with MCP (when generally available)
+- [ ] Add a "Privacy" subsection to `README.md` and `docs/mcp.md` making the local-stdio data flow explicit: "Your queries never leave your machine; the package contains zero telemetry."
+- [ ] Commit: "Add MCP server for AI-assistant integration."
+
+### Definition of done
+
+A user with Claude Desktop installed, after running `pip install asslsb-energy[mcp]` and adding a 3-line MCP-server entry to their Claude Desktop config, can ask Claude *"show me a 500 Wh/kg configuration at 60% sulfur"* and get back exact numbers from the tool — **no hallucinated math**, every number unit-cited. Adversarial inputs are gracefully refused.
+
+**Note on IP:** the MCP server itself is just Python code in the repo — building it during embargo doesn't disclose anything (the repo is private). Distribution via PyPI + MCP-registry submission happens at Phase 8 publication day, after tech-transfer green-lights it.
 
 ---
 
 ## Phase 7 — Pre-submission polish (2–3 days)
 
-**Goal:** Repo and app are presentable to reviewers.
+**Goal:** Repo and app are presentable to reviewers, *and* tech transfer has explicitly cleared the planned Phase-8 public-release events.
 
-- [ ] Flesh out `README.md`: what the tool does, scientific motivation, install instructions (`pip install -e .`), quickstart code snippet, link to live Streamlit URL, "How to cite" placeholder, screenshots of the heatmap and the Streamlit UI.
-- [ ] Write `docs/physics.md` documenting every equation in the model with its source. Reviewers will ask.
-- [ ] Add `CITATION.cff` at the repo root. Leave the DOI fields blank for now — you'll fill them in at release.
+### Already done (post-Phase-5)
+
+- ✅ Streamlit app deployed and private during embargo
+- ✅ Live demo URL in README
+- ✅ Basic install + deploy instructions in README
+- ✅ CI badge
+
+### Still missing
+
+- [ ] Flesh out `README.md`: scientific motivation, **Python API quickstart code snippet**, "How to cite" placeholder, screenshots of the heatmap and the Streamlit UI.
+- [ ] Write `docs/physics.md` documenting every equation in the model with its source. Reviewers *will* ask. Cover:
+  - Energy: `E = V × Q × loading × w_active × area × N_layers` with units and the active-material capacity dispatch (S vs Li2S vs FeS2).
+  - Mass: per-component equations for cathode composite, anode (li_metal / anodeless / li_in_alloy), SE separator (with binder harmonic rule), Cu/Al foils or bipolar plate, pouch.
+  - Volume: cathode composite-density harmonic rule, porosity term, anode density dispatch.
+  - Pack scaling: `× cell_to_pack_ratio`.
+  - Default constants and their literature sources.
+- [ ] Add `CITATION.cff` at the repo root. Leave the DOI fields blank — filled in at publication.
 - [ ] Add `examples/reproduce_paper_figures.py` that regenerates every figure in your paper from the model. Keep this in sync as figures evolve.
-- [ ] Tag the submission state: `git tag submission-2026 && git push --tags`.
-- [ ] Decide on review-time access strategy: anonymous Zenodo snapshot, [anonymous.4open.science](https://anonymous.4open.science/) mirror, or Streamlit URL with a passcode — pick based on journal requirements.
-- [ ] Update `CLAUDE.md` with a "release checklist" section so future-you knows what to do at acceptance.
+- [ ] *(Optional but recommended for paper-supplement reproducibility)* Add a small CLI:
+  - `asslsb-energy compute --thickness 50 --sulfur 0.45 --loading 20` — one-shot Wh/kg + Wh/L
+  - `asslsb-energy reproduce <figure-name>` — regenerates a paper figure
+  - ~½ day with `typer` or `click`. Makes paper-supplement reproducibility a one-line shell command.
+- [ ] Update `CLAUDE.md` with a **"Release checklist"** section listing the Phase-8 button-press order so future-you doesn't forget anything on publication day.
+- [ ] Prep the PyPI release workflow: `.github/workflows/release.yml` triggered on `v*` tag push that runs `python -m build` + `twine upload`. Workflow file added now; doesn't fire until you tag a release. *(Requires `PYPI_API_TOKEN` secret to be added later — note this in the release checklist.)*
 
-**Definition of done:** A reviewer landing on the repo (or its anonymous mirror) understands what the tool is, can install it, can run the example, and can play with the live app.
+### IP / tech-transfer gate (blocks Phase 8)
+
+- [ ] **Book a 30-min meeting with Stanford OTL or SLAC TTO** before any public-release event.
+- [ ] Bring:
+  - Latest provisional patent text (read it first)
+  - The repo URL (private) for them to glance at if they want
+  - Specific question list — see `CLAUDE.md` "Release checklist" section for the template
+  - Goal: get explicit green-light dates for **PyPI release**, **GitHub-public flip**, **MCP registry submission**, and **Streamlit "Public and searchable"** mode
+- [ ] Encode whatever they say into the release checklist (e.g., "delay PyPI by N weeks", "don't ship MCP until non-provisional filed", "fine to release everything at paper publication").
+
+### Submission
+
+- [ ] Tag the submission state: `git tag submission-YYYY-MM && git push --tags`.
+- [ ] Decide on review-time access mechanism. Default: current setup (Streamlit "Only specific people" with allowlist) is acceptable for journals that don't require fully-anonymous review. If they do, fall back to:
+  - Anonymous mirror: [anonymous.4open.science](https://anonymous.4open.science/)
+  - Or a Streamlit-side passcode gate (~15 lines of code, see Phase 5.5 notes)
+- [ ] Submit the paper.
+
+### Definition of done
+
+A reviewer landing on the repo (or its anonymous mirror) understands what the tool is, can install it, can run an example, can play with the live app, and can read every equation in `docs/physics.md` back to its source. The tech-transfer office has explicitly cleared (or scheduled) each Phase-8 public-release event.
 
 ---
 
 ## Phase 8 — Public release at paper publication (½ day, scripted)
 
-**Goal:** Coordinate flipping public + DOI + PyPI + announcement on publication day.
+**Goal:** Coordinate flipping public + DOI + PyPI + MCP registries + announcement on publication day.
 
-- [ ] In GitHub Settings → General → Danger Zone: change visibility to **Public**.
+**Prerequisite:** Phase 7's tech-transfer consultation has explicitly green-lit each public-release event below. If they imposed any timeline (e.g. "wait 30 days after non-provisional filing"), defer the gated steps until that date.
+
+### Repo + DOI
+
+- [ ] **GitHub Settings → General → Danger Zone → Change visibility to Public.**
 - [ ] Enable **Zenodo integration** (Settings → Integrations → Zenodo). Toggle on for this repo.
-- [ ] Tag `v1.0.0`: `git tag -a v1.0.0 -m "Paper release" && git push --tags`. Create a GitHub Release from the tag — this triggers Zenodo to mint a DOI.
-- [ ] Update `CITATION.cff` with the Zenodo DOI and the paper DOI. Commit and re-tag if needed.
-- [ ] Update `README.md` with the paper citation and "How to cite" filled in.
-- [ ] **Publish to PyPI** (one-time setup, then automate). Easiest path: manual `python -m build && twine upload dist/*` for the first release, then a GitHub Actions workflow on tag push for future versions.
-- [ ] If your Streamlit app was private, switch it to public.
-- [ ] Announce: post on Twitter/X / Bluesky / LinkedIn with the live demo URL and one screenshot of the heatmap. Tag the major battery-research accounts. Submit to relevant Reddit communities (`r/batteries`, `r/PhysicsResearch`).
-- [ ] Submit your MCP server (if you built one) to MCP registries: Anthropic's registry, smithery.ai, mcp.so.
+- [ ] Tag `v1.0.0`:
+  ```bash
+  git tag -a v1.0.0 -m "Paper release"
+  git push --tags
+  ```
+  Then create a **GitHub Release** from the tag — this triggers Zenodo to mint a DOI.
 
-**Definition of done:** Anyone can `pip install lisb-energy`, anyone can visit the live URL, and the paper cites a Zenodo DOI that points permanently at the v1.0.0 code state.
+### PyPI
+
+- [ ] **First-time setup:**
+  - Register the project name `asslsb-energy` on https://pypi.org (free).
+  - Add `PYPI_API_TOKEN` to GitHub repo Settings → Secrets and variables → Actions.
+- [ ] Pushing the `v1.0.0` tag fires `.github/workflows/release.yml` (prepped during Phase 7), which builds and uploads to PyPI automatically.
+- [ ] Verify: from a clean environment, `pip install asslsb-energy` should work and `python -c "import asslsb_energy; print(asslsb_energy.__version__)"` should print `0.1.0` *(or whatever was set)*. Bump version in `pyproject.toml` to `1.0.0` if you haven't already.
+
+### MCP
+
+- [ ] **Submit MCP server to public registries** (so Claude Desktop / Cursor / ChatGPT users can discover it):
+  - Anthropic's MCP registry: https://github.com/modelcontextprotocol/servers
+  - smithery.ai
+  - mcp.so
+
+### Citations + README
+
+- [ ] Update `CITATION.cff` with the Zenodo DOI and the paper DOI. Commit and re-tag if needed.
+- [ ] Update `README.md`:
+  - Replace the "Live demo" embargo note with the public URL
+  - Fill in the "How to cite" placeholder with the published-paper citation
+  - Add the Zenodo DOI badge
+
+### Streamlit
+
+- [ ] Switch the Streamlit app from "Only specific people" to **"Public and searchable"**.
+- [ ] Update the in-app banner to read: *"Companion code for [paper title] — see github.com/yukiocho/asslsb-energy-density-projection or pip install asslsb-energy."*
+
+### Announce
+
+- [ ] Post on X / Bluesky / LinkedIn with:
+  - Live demo URL
+  - One screenshot of the heatmap
+  - Paper DOI
+  - Tag major battery-research accounts
+- [ ] Submit to relevant subreddits: `r/batteries`, `r/MaterialScience`, `r/SolidState`.
+
+### Definition of done
+
+Anyone in the world can `pip install asslsb-energy`, anyone can visit the Streamlit URL, anyone with Claude Desktop / Cursor / ChatGPT-MCP can connect to the MCP server, and the paper cites a Zenodo DOI that points permanently at the v1.0.0 code state.
 
 ---
 
@@ -201,17 +329,17 @@ Skip this phase if you're tight on time before submission; add it as a v1.1 feat
 
 ## Effort summary
 
-| Phase | Description | Effort |
-|---|---|---|
-| 0 | Bootstrap | ½ day |
-| 1 | Package refactor | 2–4 days |
-| 2 | Expand physics | 3–7 days |
-| 3 | Tests & CI | 2–3 days |
-| 4 | Extra outputs | 2–4 days |
-| 5 | Streamlit app | 3–5 days |
-| 6 | AI chat (optional) | 3–7 days |
-| 7 | Polish | 2–3 days |
-| 8 | Public release | ½ day |
-| **Total** | | **~3–6 weeks part-time** |
+| Phase | Description | Effort | Status |
+|---|---|---|---|
+| 0 | Bootstrap | ½ day | ✅ Done |
+| 1 | Package refactor | 2–4 days | ✅ Done |
+| 2 | Expand physics | 3–7 days | ✅ Done |
+| 3 | Tests & CI | 2–3 days | ✅ Done |
+| 4 | Extra outputs | 2–4 days | ✅ Done |
+| 5 | Streamlit web app | 3–5 days | ✅ Done |
+| 6 | **MCP server** *(replaces in-app AI chat)* | 1.5–2 days | ⏳ Next |
+| 7 | Polish + IP consultation | 2–3 days | ⏳ Pending |
+| 8 | Publication-day release | ½ day, scripted | ⏸️ Awaits paper |
+| **Remaining** | | **~5–8 days part-time** | |
 
-If you're tight on time before paper submission, Phases 0–5 + 7 are the must-haves. Phase 6 (AI chat) is the showstopper feature but can ship as v1.1 a month after the paper.
+If you're tight on time before paper submission, Phases 6 + 7 are the must-haves. The MCP server (Phase 6) gives any Claude / ChatGPT / Cursor user direct AI access to the tool with no per-user infrastructure cost on your side; the original "in-app AI chat" plan is now obsolete because MCP serves that audience better with less code, less complexity, and zero ongoing API spend.
