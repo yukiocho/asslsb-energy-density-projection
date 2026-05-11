@@ -431,28 +431,6 @@ def main() -> None:
         "asslsb-energy-density-projection/blob/main/docs/mcp.md)."
     )
 
-    # Cell schematic so first-time visitors can map sidebar parameters to
-    # actual physical layers in the cell. Collapsible — power users can
-    # tuck it away. Source: Supplementary Figure 1 of the companion paper.
-    with st.expander(
-        "📐 Cell schematic — what do these parameters mean?",
-        expanded=True,
-    ):
-        st.image(
-            str(CELL_SCHEMATIC_PATH),
-            caption=(
-                "Internal structure of a 40-layer ASSLSB pouch cell with "
-                "double-sided electrodes. The sliders in the sidebar map "
-                "to: solid-state electrolyte separator thickness, sulfur "
-                "weight fraction inside the sulfur cathode, and total "
-                "cathode loading (mg/cm² per side). Cu and Al current "
-                "collectors sit between adjacent Li-anode / S-cathode "
-                "layers; the aluminized pouch wraps the whole stack. "
-                "Source: Cho et al., Supplementary Figure 1."
-            ),
-            use_container_width=True,
-        )
-
     _ensure_composition_state()
     _ensure_fix_state()
 
@@ -1033,6 +1011,32 @@ def main() -> None:
         ]
         fig_c = plot_comparison(comparisons)
         st.pyplot(fig_c, clear_figure=True)
+
+    # Cell schematic anchored at the bottom of the page so the metrics
+    # and plots stay above the fold; users who want to map the sidebar
+    # knobs to physical layers expand it as a reference.
+    st.write("---")
+    with st.expander(
+        "📐 Cell schematic — what do these parameters mean?",
+        expanded=True,
+    ):
+        st.image(
+            str(CELL_SCHEMATIC_PATH),
+            caption=(
+                "Internal structure of an ASSLSB pouch cell built from "
+                "n layers of double-sided electrodes — 40 layers by "
+                "default in this app (adjust 'Layer count' under "
+                "'Cell level' in the sidebar). The three primary "
+                "sliders map to: solid-state electrolyte separator "
+                "thickness, sulfur weight fraction inside the sulfur "
+                "cathode, and total cathode loading (mg/cm² per side). "
+                "Cu and Al current collectors sit between adjacent "
+                "Li-anode / S-cathode layers; the aluminized pouch wraps "
+                "the whole stack. Source: Cho et al., Supplementary "
+                "Figure 1."
+            ),
+            use_container_width=True,
+        )
 
 
 if __name__ == "__main__":
