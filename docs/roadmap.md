@@ -14,11 +14,11 @@ Total estimated effort: **3–6 weeks of part-time work**, depending on how much
 | 3 — Tests & CI | ✅ Done | 151+ tests, CI green on Py 3.10 / 3.11 / 3.12 |
 | 4 — Additional outputs | ✅ Done | Mass/volume breakdowns, sensitivity, comparison, Pareto, YAML I/O all in `asslsb_energy.plot` and `asslsb_energy.io` |
 | 5 — Streamlit app | ✅ Done | Live at `https://solid-lithium-sulfur-energydensity.streamlit.app`, "Only specific people" mode during paper embargo |
-| 6 — MCP server | ⏳ Next | Replaces the original "AI chat in app" plan — see updated Phase 6 below |
-| 7 — Pre-submission polish | ⏳ Pending | Docs, citation, examples, **and tech-transfer consultation** |
+| 6 — MCP server | ✅ Done | Replaces the original "AI chat in app" plan; `tools.py` + `mcp_server.py` shipped, `pip install asslsb-energy[mcp]` extra, docs/mcp.md with Claude Desktop / Cursor / Zed setup |
+| 7 — Pre-submission polish | ⏳ Next | Docs, citation, examples, **and tech-transfer consultation** |
 | 8 — Publication-day release | ⏸️ Waiting on paper | |
 
-**~5–8 days of work remaining** before the paper can ship with the public release coordinated.
+**~3–6 days of work remaining** before the paper can ship with the public release coordinated.
 
 ---
 
@@ -337,9 +337,9 @@ Anyone in the world can `pip install asslsb-energy`, anyone can visit the Stream
 | 3 | Tests & CI | 2–3 days | ✅ Done |
 | 4 | Extra outputs | 2–4 days | ✅ Done |
 | 5 | Streamlit web app | 3–5 days | ✅ Done |
-| 6 | **MCP server** *(replaces in-app AI chat)* | 1.5–2 days | ⏳ Next |
-| 7 | Polish + IP consultation | 2–3 days | ⏳ Pending |
+| 6 | **MCP server** *(replaces in-app AI chat)* | 1.5–2 days | ✅ Done |
+| 7 | Polish + IP consultation | 2–3 days | ⏳ Next |
 | 8 | Publication-day release | ½ day, scripted | ⏸️ Awaits paper |
-| **Remaining** | | **~5–8 days part-time** | |
+| **Remaining** | | **~3–6 days part-time** | |
 
-If you're tight on time before paper submission, Phases 6 + 7 are the must-haves. The MCP server (Phase 6) gives any Claude / ChatGPT / Cursor user direct AI access to the tool with no per-user infrastructure cost on your side; the original "in-app AI chat" plan is now obsolete because MCP serves that audience better with less code, less complexity, and zero ongoing API spend.
+Phase 7 is now the only must-have before paper submission — everything else (model physics, tests, web app, MCP server) is shipped. The remaining work is split between docs/citation polish that reviewers will look for and the tech-transfer consultation that gates every public-release event in Phase 8.
