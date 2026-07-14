@@ -128,53 +128,49 @@ pip install -e ".[dev]"
 
 - `matplotlib<3.10` pin in `pyproject.toml` — required because the legacy script uses `ContourSet.collections`, removed in 3.10. The package itself uses the modern `allsegs` API and would run on newer matplotlib; relax the pin once the legacy regression target is replaced by automated tests (Phase 3+).
 
-## Release checklist (Phase 8 — publication day)
+## Release checklist
 
-Operational checklist for the publication-day public release. Run through these in order. Anything that needs a value filled in once the paper is out is tagged `<PUBLICATION-TODO>` in the source — grep for it from repo root to find every placeholder.
+The Stanford OTL / SLAC TTO meeting (2026-06) confirmed a **two-wave release**:
+
+- **Wave 1** — GitHub-public + Streamlit-public, cleared to fire during paper *revision* (no need to wait for acceptance). Subject to a 14-day DOE clearance clock, which elapsed on **2026-07-14** with no objection.
+- **Wave 2** — PyPI release, Zenodo DOI, and MCP-registry submissions, still gated on paper *acceptance*.
+
+Every spot in the codebase that needs filling in at a wave transition is tagged `<PUBLICATION-TODO>`. Grep from repo root before each wave:
 
 ```bash
 grep -rn "PUBLICATION-TODO" --exclude-dir=.git --exclude-dir=.venv .
 ```
 
-### Prerequisites (Phase 7 — done before submission)
+### Meeting outcomes (Stanford OTL / SLAC TTO)
 
-- [ ] Tech-transfer meeting with **Stanford OTL** or **SLAC TTO** completed; green-light dates recorded below.
-- [ ] `docs/physics.md` written — every equation cites its literature source.
-- [ ] `README.md` polished: scientific motivation, Python API quickstart, "How to cite" placeholder, screenshots.
-- [ ] `CITATION.cff` exists at repo root (DOI fields blank — get filled at publication).
-- [ ] `.github/workflows/release.yml` exists (dormant; fires only on `v*` tag push).
-- [ ] Every `<PUBLICATION-TODO>` placeholder verified — re-run the grep above.
+- **License:** PolyForm Noncommercial 1.0.0. Code-native non-commercial license — cleaner fit than the literal CC BY-NC suggestion, same NC-preserves-commercializability intent.
+- **Wave 1 clearance:** GitHub repo → Public and Streamlit → "Public and searchable" cleared for during-revision release. DOE 14-day clock elapsed 2026-07-14 without objection; Wave 1 is unblocked.
+- **Wave 2 clearance:** PyPI release, Zenodo DOI minting, and MCP-registry submissions still wait for paper acceptance.
+- **Stanford OTL invention disclosure:** Filed. Patent's main claim is independent of what this tool computes, which is why Wave 1 is unblocked pre-acceptance.
+- **Export control:** No EAR / ITAR overlay flagged for a civilian energy-storage bookkeeping tool.
 
-### Pre-meeting questions for tech-transfer
+### Wave 1 — revision-phase release (do now)
 
-Bring the latest provisional patent text, the repo URL, and these questions:
+Prerequisites (must all land on `main` first):
 
-- Is the provisional patent already filed? If so, when?
-- Any reason to delay the **PyPI release** (e.g. wait until non-provisional)?
-- Does flipping the **GitHub repo to public** create disclosure risk?
-- Is **MCP-registry submission** OK (registries are PyPI-equivalent indexes for LLM tools)?
-- Can the **Streamlit app** go to "Public and searchable" on paper publication date?
-- Any export-control considerations? (Civilian energy storage, but worth confirming.)
-- Stanford OTL: file the invention-disclosure form before or after publication?
+- [ ] `docs/physics.md` in `main` (see PR #16).
+- [ ] `LICENSE` swapped MIT → PolyForm Noncommercial 1.0.0 + `pyproject.toml` license field updated.
+- [ ] `README.md` polished: motivation, Python API quickstart, "How to cite" placeholder, Wave-2 `<PUBLICATION-TODO>` markers.
+- [ ] `CITATION.cff` at repo root (DOI fields as `<PUBLICATION-TODO>` placeholders).
+- [ ] `.github/workflows/release.yml` present but dormant (only fires on `v*` tag push).
 
-Record their answers under "Tech-transfer green-light dates" below.
+Button-press order (once prerequisites are all `[x]`):
 
-### Tech-transfer green-light dates
+1. **GitHub repo → Public.** Settings → General → Danger Zone → Change visibility.
+2. **Streamlit → "Public and searchable".** share.streamlit.io → app settings → visibility.
+3. *(Optional)* **Light announce:** "Code is now public; paper in review" on X / Bluesky / LinkedIn with the Streamlit URL. Skip subreddits until Wave 2 (they expect a paper DOI).
 
-Fill in after the meeting:
+### Wave 2 — publication-day release (after paper acceptance)
 
-- PyPI release: `<PUBLICATION-TODO: date>`
-- GitHub-public flip: `<PUBLICATION-TODO: date>`
-- MCP-registry submission: `<PUBLICATION-TODO: date>`
-- Streamlit "Public and searchable": `<PUBLICATION-TODO: date>`
-- Stanford OTL invention disclosure status: `<PUBLICATION-TODO: filed YYYY-MM-DD / pending / not required>`
-
-### Button-press order at publication
-
-1. **Flip the GitHub repo to Public.** Settings → General → Danger Zone → Change visibility.
-2. **Enable Zenodo integration.** Settings → Integrations → Zenodo → toggle on for this repo.
-3. **Bump `version` in `pyproject.toml`** to `1.0.0`. Commit directly on `main` (this and Phase 0 are the only exceptions to the one-PR-per-feature rule).
-4. **Tag and release.** `git tag -a v1.0.0 -m "Paper release" && git push --tags`, then create a GitHub Release from the tag — mints the Zenodo DOI.
+1. **Confirm paper DOI** and expected publication date from the journal.
+2. **Bump version.** Set `pyproject.toml` `version` to `1.0.0`. Commit directly on `main` — this + the Phase-0 bootstrap are the only main-direct exceptions to the one-PR-per-feature rule.
+3. **Enable Zenodo integration** (if not already): Settings → Integrations → Zenodo → toggle on.
+4. **Tag and release.** `git tag -a v1.0.0 -m "Paper release" && git push --tags`. Then create a GitHub Release from the tag → mints the Zenodo DOI.
 5. **First-time PyPI setup** (only on first ever release):
    - Register `asslsb-energy` on https://pypi.org (free).
    - Add `PYPI_API_TOKEN` to repo Settings → Secrets and variables → Actions.
@@ -185,24 +181,34 @@ Fill in after the meeting:
    - smithery.ai
    - mcp.so
 9. **Fill in every `<PUBLICATION-TODO>` placeholder.** Run the grep above; at minimum:
-   - `CITATION.cff` — Zenodo DOI, paper DOI/citation block.
-   - `README.md` — replace embargo "Live demo" wording with the public URL; fill in "How to cite"; add Zenodo DOI badge.
-   - `app/streamlit_app.py` — drop any in-app embargo banner.
-10. **Streamlit Cloud.** On share.streamlit.io, flip the app from "Only specific people" to "Public and searchable".
-11. **Announce.** X / Bluesky / LinkedIn with live demo URL, one heatmap screenshot, paper DOI. Tag major battery-research accounts. Post to `r/batteries`, `r/MaterialScience`, `r/SolidState`.
+   - `CITATION.cff` — Zenodo DOI, paper DOI, and citation block.
+   - `README.md` — fill in "How to cite"; add Zenodo DOI badge.
+10. **Announce.** X / Bluesky / LinkedIn with live demo URL, one heatmap screenshot, paper DOI. Tag major battery-research accounts. Post to `r/batteries`, `r/MaterialScience`, `r/SolidState`.
 
-### Post-release sanity check
+### Post-Wave-2 sanity check
 
 - [ ] `pip install asslsb-energy` works in a clean venv.
-- [ ] Streamlit URL loads without an auth gate.
+- [ ] Streamlit URL loads without an auth gate (should already be true from Wave 1).
 - [ ] Claude Desktop connects to the MCP server via `pip install asslsb-energy[mcp]` + the 3-line config from `docs/mcp.md`.
 - [ ] Zenodo DOI resolves to the v1.0.0 release page.
 - [ ] No `<PUBLICATION-TODO>` markers remain — re-run the grep.
 
-### Deferred Phase-7 work (optional, may slip past submission)
+### Deferred (optional; may slip past submission)
 
 - `examples/reproduce_paper_figures.py` — regenerates every paper figure from the model. Deferred until the final paper figure list is locked.
 - Click/typer CLI (`asslsb-energy compute …` / `asslsb-energy reproduce <figure>`). Nice-to-have for paper-supplement reproducibility; ~½ day if added.
+
+### Meeting Q&A archive (kept for future TLO follow-ups)
+
+Original pre-meeting question list — all answered in the outcomes above. Retained in case a scope change forces another TLO consultation.
+
+- Is the provisional patent already filed?  →  Yes.
+- PyPI release timing?  →  Wave 2 (paper acceptance).
+- GitHub-public flip risk?  →  None; patent claim differs from tool output.
+- MCP-registry submission?  →  Wave 2.
+- Streamlit "Public and searchable" timing?  →  Wave 1 (revision phase).
+- Export-control considerations?  →  None flagged.
+- Invention-disclosure form timing?  →  Already filed.
 
 ## Roadmap and phase tracking
 
