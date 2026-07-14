@@ -1,0 +1,58 @@
+cff-version: 1.2.0
+message: >
+  If you use this software, please cite it as below. Once the
+  companion peer-reviewed paper is published, the `preferred-citation`
+  block (currently commented out at the bottom of this file) will be
+  filled in — please cite the paper instead of (or in addition to)
+  the software when that block is active.
+
+title: "asslsb-energy: Energy-density projection tool for all-solid-state lithium-sulfur batteries"
+type: software
+version: 0.1.0
+# `date-released` bumps to the v1.0.0 tag date at paper publication.
+date-released: 2026-07-14
+url: "https://github.com/yukiocho/asslsb-energy-density-projection"
+repository-code: "https://github.com/yukiocho/asslsb-energy-density-projection"
+license: PolyForm-Noncommercial-1.0.0
+
+authors:
+  - family-names: Cho
+    given-names: Yukio
+    affiliation: "Stanford University; SLAC National Accelerator Laboratory"
+    # PUBLICATION-TODO: add `orcid: https://orcid.org/0000-0000-0000-0000`
+    #   once ORCID is registered / confirmed.
+
+keywords:
+  - "all-solid-state battery"
+  - "lithium-sulfur"
+  - "energy density"
+  - "cell design"
+  - "battery modeling"
+
+# PUBLICATION-TODO: uncomment the two lines below at Wave 2, once the
+# Zenodo integration has minted a DOI for the v1.0.0 GitHub Release.
+# identifiers:
+#   - type: doi
+#     value: "10.5281/zenodo.XXXXXXX"
+#     description: "Zenodo archive of the v1.0.0 code release."
+
+# PUBLICATION-TODO: at paper acceptance, uncomment and fill in this
+# entire block so GitHub's "Cite this repository" widget and downstream
+# tools (bibtexparser, cffconvert) return the peer-reviewed article
+# citation instead of the software-only citation above.
+# preferred-citation:
+#   type: article
+#   title: "<paper title as accepted>"
+#   authors:
+#     - family-names: Cho
+#       given-names: Yukio
+#       affiliation: "Stanford University; SLAC National Accelerator Laboratory"
+#     # (add co-authors here in the order they appear on the paper)
+#   journal: "<journal name>"
+#   year: <year>
+#   volume: <volume>
+#   issue: <issue>
+#   start: <start page>
+#   end: <end page>
+#   doi: "<paper DOI, e.g. 10.1038/s41560-XXX>"
+#   url: "<paper URL if separate from DOI resolver>"
