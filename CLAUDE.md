@@ -45,7 +45,7 @@ Default cell: 40-layer stack, 10×5 cm pouch, 1.7 V, sulfide-electrolyte density
 ```
 .
 ├── CLAUDE.md                            # this file
-├── LICENSE                              # MIT, © 2026 Yukio Cho
+├── LICENSE                              # PolyForm Noncommercial 1.0.0, © 2026 Yukio Cho
 ├── README.md                            # public-facing description
 ├── pyproject.toml                       # package metadata + deps (hatchling backend)
 ├── requirements.txt                     # Streamlit Cloud install hint
