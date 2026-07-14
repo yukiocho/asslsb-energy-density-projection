@@ -1,6 +1,6 @@
 # Li-S Solid-State Energy Density Tool — Build Roadmap
 
-A step-by-step checklist for taking your single-file Python script to a published, paper-tied, AI-augmented web tool. Designed to be worked through in Claude Code in a private GitHub repo, with a public release timed to paper publication.
+A step-by-step checklist for taking your single-file Python script to a published, paper-tied, AI-augmented web tool. Designed to be worked through incrementally in a private GitHub repo, with a public release timed to paper publication.
 
 Total estimated effort: **3–6 weeks of part-time work**, depending on how much of the AI / inverse-design layer you build.
 
@@ -24,21 +24,21 @@ Total estimated effort: **3–6 weeks of part-time work**, depending on how much
 
 ## Phase 0 — Bootstrap (½ day)
 
-**Goal:** A private GitHub repo with your current script committed, opened in Claude Code, ready to grow.
+**Goal:** A private GitHub repo with your current script committed, ready to grow.
 
 - [ ] Create a free GitHub account if you don't have one (use your academic email so you can later apply for GitHub Pro for free via GitHub Education).
 - [ ] Create a new **private** repo. Suggested name: `lisb-energy` or `solid-state-lis-energy`. Do NOT initialize with a README from the GitHub UI — you'll add one locally.
-- [ ] Install Claude Code following the official docs.
+- [ ] Set up an AI coding assistant of your choice for iterating on the project.
 - [ ] Locally: `mkdir lisb-energy && cd lisb-energy && git init`.
 - [ ] Drop your current single-file script in as `legacy/original_heatmap.py` so the original is preserved as a reference.
 - [ ] Add a `.gitignore` (Python template — covers `__pycache__/`, `.venv/`, `*.png` build outputs, `.DS_Store`, etc.).
 - [ ] Add a `LICENSE` file. Recommended: **MIT** (most permissive, encourages reuse) or **Apache-2.0** (adds patent grant). Put your name and the year.
 - [ ] Add a placeholder `README.md` with just the project name and a one-line description. You'll grow this throughout.
-- [ ] Add a `CLAUDE.md` at the repo root — this is what Claude Code reads on every session to understand your project. Include: what the tool does, the physics it models, key file locations as you build them, your coding preferences (e.g., "use type hints", "tests required for new model functions").
+- [ ] Keep a local project-memory doc (gitignored) that your AI assistant reads on every session. Include: what the tool does, the physics it models, key file locations as you build them, and your coding preferences ("use type hints", "tests required for new model functions", etc.).
 - [ ] First commit: `git add -A && git commit -m "Initial commit: legacy script and project scaffolding"`.
 - [ ] Push: `git remote add origin <your-repo-url> && git push -u origin main`.
 
-**Definition of done:** Repo exists privately on GitHub, contains the original script, and Claude Code opens cleanly with a useful `CLAUDE.md`.
+**Definition of done:** Repo exists privately on GitHub, contains the original script, and your local dev environment is ready for feature work.
 
 ---
 
@@ -315,15 +315,13 @@ Anyone in the world can `pip install asslsb-energy`, anyone can visit the Stream
 
 ---
 
-## Working with Claude Code on this project — practical tips
+## Working practices on this project
 
-- **Lean on `CLAUDE.md`.** Update it whenever the project structure changes. It's your project's memory.
-- **One feature per branch and PR**, even solo. Forces clean commits and gives you a undo button per feature.
-- **Use `/init` early** to let Claude Code generate a starter `CLAUDE.md` from your codebase.
-- **Add a slash command** for the release dance once you reach Phase 8 — `/release` that runs tests, bumps version, tags, and pushes.
-- **Use hooks** to auto-run pytest on every change in `src/`. Catches regressions in the moment instead of at the next CI run.
-- **Don't let Claude Code touch the legacy script.** Keep `legacy/original_heatmap.py` frozen as a regression reference.
-- **Ask Claude Code to write the tests first** when adding a model feature. Cheap insurance against subtle physics bugs.
+- **One feature per branch and PR**, even solo. Forces clean commits and gives you an undo button per feature.
+- **Keep a local project-memory doc** (gitignored) that any AI coding assistant reads on session start. It's your working notebook — file locations, coding preferences, ongoing decisions.
+- **Don't touch the legacy script.** Keep `legacy/original_heatmap.py` frozen as the regression reference; every model refactor must reproduce its output.
+- **Write tests first when adding model features.** Cheap insurance against subtle physics bugs.
+- **Set up test-on-save** (editor watcher, pre-commit hook, or CI-on-push) so regressions surface immediately, not at PR review.
 
 ---
 

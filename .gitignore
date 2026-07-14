@@ -49,3 +49,10 @@ Thumbs.db
 .vscode/
 .idea/
 *.swp
+
+# Local-only AI coding-assistant memory / config files
+CLAUDE.md
+AGENTS.md
+.claude/
+.cursorrules
+.cursor/
