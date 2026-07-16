@@ -1,0 +1,38 @@
+# Keeps the Streamlit Community Cloud deploy of the app awake.
+#
+# Free-tier apps sleep after 24 h of inactivity on weekdays and 72 h
+# on weekends. Every 6 hours this workflow makes an HTTP request to
+# the app URL so Streamlit resets its sleep clock. First-time
+# visitors then never see the "wake this app" cold-start screen.
+#
+# Cadence rationale: cron on GitHub-hosted runners is not guaranteed
+# to fire exactly on time — the platform can delay scheduled runs by
+# up to ~30 minutes during peak load. A 6-hour cadence gives ~18 h
+# of headroom before the 24 h weekday threshold trips, so even
+# missing three consecutive runs stays comfortably under the limit.
+#
+# Cost: ~5 seconds per run, ~120 runs per month, ~10 min of Actions
+# time — well within the free tier for public repositories.
+
+name: Keep Streamlit app awake
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"     # every 6 hours (times are UTC)
+  workflow_dispatch:           # allow manual firing from the Actions tab
+
+jobs:
+  ping:
+    name: Ping Streamlit app
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: HTTP GET the Streamlit Community Cloud app
+        run: |
+          curl \
+            --silent --show-error --location \
+            --max-time 60 \
+            --user-agent "streamlit-keepalive-ping (github.com/${{ github.repository }})" \
+            --output /dev/null \
+            --write-out "HTTP %{http_code}, %{size_download} bytes, %{time_total}s total\n" \
+            https://solid-lithium-sulfur-energydensity.streamlit.app/
