@@ -1,38 +1,105 @@
 # Keeps the Streamlit Community Cloud deploy of the app awake.
 #
 # Free-tier apps sleep after 24 h of inactivity on weekdays and 72 h
-# on weekends. Every 6 hours this workflow makes an HTTP request to
-# the app URL so Streamlit resets its sleep clock. First-time
-# visitors then never see the "wake this app" cold-start screen.
+# on weekends. Once asleep, Streamlit serves a "wake this app" screen
+# whose button requires JavaScript to click -- a raw HTTP GET (e.g.
+# curl) cannot wake the container. This workflow uses Playwright to
+# drive a real headless Chromium: it navigates to the app, detects
+# the wake page if present, clicks the wake button, and waits for
+# the app to come back up.
 #
-# Cadence rationale: cron on GitHub-hosted runners is not guaranteed
-# to fire exactly on time — the platform can delay scheduled runs by
-# up to ~30 minutes during peak load. A 6-hour cadence gives ~18 h
-# of headroom before the 24 h weekday threshold trips, so even
-# missing three consecutive runs stays comfortably under the limit.
+# When the app is already awake, the ping just loads the page (which
+# also counts as traffic and resets Streamlit's sleep clock), so this
+# workflow is a no-op besides ~30 s of runtime.
 #
-# Cost: ~5 seconds per run, ~120 runs per month, ~10 min of Actions
-# time — well within the free tier for public repositories.
+# Cadence: every 6 h (4 runs/day). GitHub Actions cron can be
+# delayed ~30 min under peak platform load; a 6 h cadence leaves
+# ~18 h of headroom under the 24 h weekday threshold.
+#
+# Cost: ~60 s per run (mostly Playwright install + Chromium launch),
+# ~4 runs/day = ~4 min/day = ~120 min/month, well within the free
+# tier for public repositories (2000 min/month).
 
 name: Keep Streamlit app awake
 
 on:
   schedule:
-    - cron: "0 */6 * * *"     # every 6 hours (times are UTC)
-  workflow_dispatch:           # allow manual firing from the Actions tab
+    - cron: "0 */6 * * *"     # every 6 hours (UTC)
+  workflow_dispatch:           # manual trigger from the Actions tab
 
 jobs:
   ping:
-    name: Ping Streamlit app
+    name: Visit + wake Streamlit app
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: HTTP GET the Streamlit Community Cloud app
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Cache Playwright's downloaded browser between runs so we only
+      # pay the ~200 MB Chromium download on the first firing (or
+      # after a Playwright version bump).
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-v1
+
+      - name: Install Playwright and Chromium
         run: |
-          curl \
-            --silent --show-error --location \
-            --max-time 60 \
-            --user-agent "streamlit-keepalive-ping (github.com/${{ github.repository }})" \
-            --output /dev/null \
-            --write-out "HTTP %{http_code}, %{size_download} bytes, %{time_total}s total\n" \
-            https://solid-lithium-sulfur-energydensity.streamlit.app/
+          python -m pip install --quiet playwright
+          # `--with-deps` on the first run pulls in the system libs
+          # Chromium needs. Idempotent, ~30 s on a cache miss.
+          python -m playwright install --with-deps chromium
+
+      - name: Visit the app and wake it if asleep
+        run: |
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
+
+          URL = "https://solid-lithium-sulfur-energydensity.streamlit.app/"
+
+          # Selectors Streamlit's wake page has used over time. Try
+          # each in turn; whichever the current Streamlit build ships
+          # will match. If none match, the app is already awake and
+          # this is a no-op keepalive ping.
+          WAKE_SELECTORS = [
+              'button:has-text("Yes, get this app back up!")',
+              'button:has-text("wake this app")',
+              'button:has-text("Wake up")',
+              'button:has-text("Yes")',
+          ]
+
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              context = browser.new_context()
+              page = context.new_page()
+
+              print(f"Navigating to {URL} ...")
+              page.goto(URL, timeout=60000, wait_until="domcontentloaded")
+              print(f"  Landed on: {page.url}")
+              print(f"  Title:     {page.title()!r}")
+
+              woke = False
+              for selector in WAKE_SELECTORS:
+                  try:
+                      button = page.wait_for_selector(selector, timeout=3000)
+                  except PlaywrightTimeout:
+                      continue
+                  if button is None:
+                      continue
+                  print(f"  Wake button found ({selector}); clicking ...")
+                  button.click()
+                  page.wait_for_load_state("networkidle", timeout=90000)
+                  print(f"  App woken. Landed on: {page.url}")
+                  woke = True
+                  break
+
+              if not woke:
+                  print("  No wake button matched -- app already awake.")
+
+              browser.close()
+          PY
